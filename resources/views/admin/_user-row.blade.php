@@ -25,7 +25,7 @@
     </td>
     <td>
         @if ($u->is_admin)
-            <span class="tag admin" title="Admin rights can only be changed on the server">🔒 Admin</span>
+            <span class="tag admin" title="Admin rights can only be changed on the server">🔒<span class="admin-word"> Admin</span></span>
         @else
             <span class="hint">—</span>
         @endif

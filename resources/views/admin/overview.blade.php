@@ -2,7 +2,7 @@
 
 @section('title', 'Admin')
 @section('admin-title', 'Overview')
-@section('admin-lede', 'Everything at a glance. Pick a section on the left to manage it.')
+@section('admin-lede', 'Everything at a glance. Pick a section from the menu to manage it.')
 
 @section('admin')
         <section class="stat-tiles" aria-label="Numbers">

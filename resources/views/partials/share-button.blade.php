@@ -4,7 +4,8 @@
     $game (teamA, teamB loaded)
 --}}
 @php
-    $shareUrl = route('matches.show', $game);
+    // ?s=<version>: a new link whenever the card changes, so Discord & co. fetch a fresh preview instead of a cached one.
+    $shareUrl = route('matches.show', ['game' => $game, 's' => \App\Support\MatchCard::version($game)]);
     $shareTitle = $game->teamA->name.' vs '.$game->teamB->name.' — '.$game->title;
     $shareText = \App\Support\MatchCard::summary($game);
     $enc = fn ($s) => rawurlencode($s);
