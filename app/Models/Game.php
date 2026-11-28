@@ -14,7 +14,7 @@ class Game extends Model
     public const STATUSES = ['setup', 'veto', 'live', 'finished'];
 
     protected $fillable = ['title', 'game_title_id', 'discord_guild', 'discord_synced_at', 'discord_sync_summary', 'discord_cleaned_at', 'best_of', 'status', 'team_a_id', 'team_b_id', 'toss_winner_id', 'veto_starter_id', 'map_pool_size', 'scheduled_at', 'winner_id', 'finished_at',
-        'checkin_started_at', 'checkin_deadline', 'checkin_resolved_at', 'team_a_joined_at', 'team_b_joined_at', 'forfeit_team_id'];
+        'checkin_started_at', 'checkin_deadline', 'checkin_resolved_at', 'team_a_joined_at', 'team_b_joined_at', 'forfeit_team_id', 'roster_undo'];
 
     /** Check-in window length and the buffer an admin can add. */
     public const CHECKIN_MINUTES = 5;
@@ -27,11 +27,27 @@ class Game extends Model
             'checkin_started_at' => 'datetime', 'checkin_deadline' => 'datetime', 'checkin_resolved_at' => 'datetime',
             'team_a_joined_at' => 'datetime', 'team_b_joined_at' => 'datetime',
             'discord_synced_at' => 'datetime',
+            'roster_undo' => 'array',
             'discord_cleaned_at' => 'datetime',
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::saved(fn () => \App\Support\CurrentGame::flush());
+        static::deleted(fn () => \App\Support\CurrentGame::flush());
+    }
+
     /* ---------- Relations ---------- */
+
+    /** Players who signed up ("I'm in"). */
+    public function signups(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'game_signups')->withTimestamps()->orderBy('name');
+    }
+
+    /** Teams made for this game (both sides). */
+    public function teams(): HasMany { return $this->hasMany(Team::class); }
 
     public function gameTitle(): BelongsTo { return $this->belongsTo(GameTitle::class); }
     public function teamA(): BelongsTo { return $this->belongsTo(Team::class, 'team_a_id'); }
@@ -61,11 +77,122 @@ class Game extends Model
         return $this->hasMany(PlayerStat::class);
     }
 
-    /** The game shown on /game and the homepage: the newest unfinished one, else the newest overall. */
+    /**
+     * The game shown on /game and the homepage: the newest unfinished one, else the newest overall.
+     * Games whose two teams haven't been created yet are still being set up and are skipped.
+     */
     public static function current(): ?self
     {
-        return static::whereNot('status', 'finished')->latest('id')->first()
-            ?? static::latest('id')->first();
+        return static::withTeams()->whereNot('status', 'finished')->latest('id')->first()
+            ?? static::withTeams()->latest('id')->first();
+    }
+
+    public function scopeWithTeams($query)
+    {
+        return $query->whereNotNull('team_a_id')->whereNotNull('team_b_id');
+    }
+
+    /** False right after the game is created, until a mod creates its two teams. */
+    public function hasTeams(): bool
+    {
+        return $this->team_a_id !== null && $this->team_b_id !== null;
+    }
+
+    /**
+     * What happened, in order, for the public match page.
+     *
+     * @return list<array{at: \Illuminate\Support\Carbon, icon: string, text: string, kind: string}>
+     */
+    public function timeline(): array
+    {
+        $this->loadMissing(['teamA', 'teamB', 'winner', 'forfeitTeam', 'vetoes.map', 'vetoes.team']);
+        $e = [];
+        $add = function ($at, string $icon, string $text, string $kind = 'info') use (&$e) {
+            if ($at) {
+                $e[] = ['at' => \Illuminate\Support\Carbon::parse($at), 'icon' => $icon, 'text' => $text, 'kind' => $kind];
+            }
+        };
+
+        $add($this->created_at, '🆕', 'Game created');
+        $toss = DB::table('activity_log')->where('game_id', $this->id)->where('action', 'veto')
+            ->where('description', 'like', '%won the toss%')->latest('id')->first();
+        if ($toss) {
+            $add($toss->created_at, '🪙', rtrim($toss->description, '.'));
+        }
+        $add($this->checkin_started_at, '🚦', 'Check-in opened');
+        foreach ([[$this->team_a_joined_at, $this->teamA], [$this->team_b_joined_at, $this->teamB]] as [$at, $team]) {
+            $add($at, '✅', ($team?->name ?? 'A team').' checked in', 'good');
+        }
+        if ($this->checkin_resolved_at && $this->team_a_joined_at && $this->team_b_joined_at) {
+            $add($this->checkin_resolved_at, '🎧', 'Both teams in — check-in complete', 'good');
+        }
+        foreach ($this->vetoes as $v) {
+            $verb = ['ban' => 'banned', 'pick' => 'picked', 'decider' => 'is the decider'][$v->action] ?? $v->action;
+            $add($v->created_at, ['ban' => '✕', 'pick' => '✓', 'decider' => '🎯'][$v->action] ?? '•',
+                $v->action === 'decider' ? "{$v->map?->name} {$verb}" : ($v->team?->name ?? 'A team')." {$verb} {$v->map?->name}",
+                $v->action === 'ban' ? 'bad' : 'info');
+        }
+        if ($this->status === 'finished' && $this->winner) {
+            $add($this->finished_at, '🏆', $this->forfeitTeam
+                ? "{$this->winner->name} wins — {$this->forfeitTeam->name} didn't check in"
+                : "{$this->winner->name} wins", 'win');
+        }
+
+        usort($e, fn ($x, $y) => $x['at'] <=> $y['at']);
+
+        return $e;
+    }
+
+    /** Games being played or about to be: not finished, and their teams exist. */
+    public function scopeHappening($query)
+    {
+        return $query->withTeams()->where('status', '!=', 'finished');
+    }
+
+    /**
+     * One marker for "something changed in any game on the homepage": the happening games plus the
+     * featured one. Open pages poll it and reload when it differs.
+     */
+    public static function happeningStamp(): string
+    {
+        $games = static::happening()->get(['id', 'updated_at']);
+        if ($featured = static::current()) {
+            $games->push($featured);
+        }
+
+        return $games->unique('id')->sortBy('id')->map(fn ($g) => $g->id.'@'.optional($g->updated_at)->getTimestamp())->join(',');
+    }
+
+    /**
+     * Players who are already on a team in another unfinished game (a player plays one game at a time).
+     *
+     * @param  iterable<int>  $userIds
+     * @return array<int, Game> user id => the other game
+     */
+    public static function busyElsewhere(iterable $userIds, ?self $except = null): array
+    {
+        $ids = collect($userIds)->map(fn ($id) => (int) $id)->filter()->unique()->values();
+        if ($ids->isEmpty()) {
+            return [];
+        }
+
+        $games = static::happening()->when($except, fn ($q) => $q->whereKeyNot($except->id))->get()->keyBy('id');
+        if ($games->isEmpty()) {
+            return [];
+        }
+
+        $gameOfTeam = [];
+        foreach ($games as $g) {
+            $gameOfTeam[$g->team_a_id] = $g->id;
+            $gameOfTeam[$g->team_b_id] = $g->id;
+        }
+
+        $busy = [];
+        foreach (DB::table('team_user')->whereIn('team_id', array_keys($gameOfTeam))->whereIn('user_id', $ids)->get() as $m) {
+            $busy[$m->user_id] ??= $games[$gameOfTeam[$m->team_id]];
+        }
+
+        return $busy;
     }
 
     /* ---------- Helpers ---------- */
@@ -385,6 +512,7 @@ class Game extends Model
         // A disqualification ends the game: send players back from the Discord team channels.
         if ($finishedByDq) {
             \App\Services\Discord::afterGameFinished($this);
+            \App\Services\Announcer::finished($this);
         }
 
         return $resolved;

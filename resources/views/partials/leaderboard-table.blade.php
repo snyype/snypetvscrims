@@ -35,7 +35,7 @@
                                 @else
                                     <div class="initial">{{ strtoupper(mb_substr($r->user->name, 0, 1)) }}</div>
                                 @endif
-                                <span class="clip-name" title="{{ $r->user->name }}">{{ $r->user->name }}</span>
+                                <a class="clip-name player-link" href="{{ route('players.show', $r->user) }}" title="{{ $r->user->name }}">{{ $r->user->name }}</a>
                             </div>
                         </td>
                         <td class="num"><b class="sr">{{ number_format($r->rating) }}</b></td>

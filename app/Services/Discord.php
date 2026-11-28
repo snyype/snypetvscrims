@@ -418,6 +418,46 @@ class Discord
         return $res->json('id');
     }
 
+    /**
+     * DM players that they were put on a team. Only players with a Discord ID; failures are logged, never thrown
+     * (people can have DMs from server members turned off).
+     *
+     * @param  iterable<User>  $players
+     * @return int how many DMs were sent
+     */
+    public static function notifyTeamPlacement(Game $game, Team $team, iterable $players): int
+    {
+        if (! filled(config('services.discord.token'))) {
+            return 0;
+        }
+
+        $self = app(self::class);
+        $when = $game->scheduled_at ? ' · starts <t:'.$game->scheduled_at->getTimestamp().':F>' : '';
+        $sent = 0;
+
+        foreach ($players as $player) {
+            if (! $player->discord_id) {
+                continue;
+            }
+            try {
+                $dm = $self->send('post', '/users/@me/channels', ['recipient_id' => (string) $player->discord_id]);
+                if (! $dm->successful() || ! $dm->json('id')) {
+                    $self->logFailure("open DM with {$player->name}", $dm);
+                    continue;
+                }
+                $msg = $self->send('post', '/channels/'.$dm->json('id').'/messages', [
+                    'content' => "🎮 You're on **{$team->name}** for **{$game->title}**{$when}.\nOpen your game page: ".route('game'),
+                    'allowed_mentions' => ['parse' => []],
+                ]);
+                $msg->successful() ? $sent++ : $self->logFailure("DM {$player->name}", $msg);
+            } catch (\Throwable $e) {
+                Log::warning('Discord: team DM failed', ['player' => $player->id, 'error' => $e->getMessage()]);
+            }
+        }
+
+        return $sent;
+    }
+
     private function send(string $method, string $path, array $data = []): Response
     {
         $res = $this->http()->{$method}(self::API.$path, $data ?: null);

@@ -22,8 +22,8 @@ class BrassSsoController extends Controller
     {
         $config = config('services.brass');
 
-        if (blank($config['client_id']) || blank($config['client_secret'])) {
-            return redirect()->route('home')->with('error', 'SSO is not configured yet. Set BRASS_SSO_CLIENT_ID and BRASS_SSO_CLIENT_SECRET.');
+        if (blank($config['base_url']) || blank($config['client_id']) || blank($config['client_secret']) || blank($config['redirect'])) {
+            return redirect()->route('home')->with('sso_disabled', true);
         }
 
         $state = Str::random(40);
@@ -53,7 +53,13 @@ class BrassSsoController extends Controller
         $pending = $request->session()->pull('brass_sso');
 
         if ($request->filled('error')) {
-            return redirect()->route('home')->with('error', 'Sign-in was cancelled: '.$request->string('error_description', $request->string('error')));
+            // Never echo provider text from the URL: anyone could craft a link that shows their own message here.
+            Log::info('Brass SSO sign-in returned an error', [
+                'error' => (string) $request->query('error'),
+                'description' => (string) $request->query('error_description'),
+            ]);
+
+            return redirect()->route('home')->with('error', 'Sign-in was cancelled. Please try again.');
         }
 
         if (! $pending || ! hash_equals($pending['state'], (string) $request->query('state')) || ! $request->filled('code')) {

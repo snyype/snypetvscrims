@@ -19,6 +19,42 @@
     </form>
 @endif
 
+@if ($game && $game->checkinOpen() && $user->team)
+    @php
+        $myTeam = $user->team;
+        $canCheckIn = ! $myTeam->captain_id || $myTeam->captain_id === $user->id;
+        $otherTeam = $myTeam->id === $game->team_a_id ? $game->teamB : $game->teamA;
+    @endphp
+    <div @class(['panel', 'ready-panel', 'in' => $game->hasJoined($myTeam->id)])>
+        <div>
+            <h2>🚦 Check-in is open</h2>
+            <p class="hint">
+                @if ($game->hasJoined($myTeam->id))
+                    <b style="color: {{ $myTeam->color }}">{{ $myTeam->name }}</b> is checked in.
+                    {{ $game->hasJoined($otherTeam->id) ? '' : 'Waiting for '.$otherTeam->name.'…' }}
+                @else
+                    Join the server, then check your team in before the time runs out — a team that doesn't show up is disqualified.
+                @endif
+            </p>
+        </div>
+        <div class="ready-side">
+            <span class="ci-timer big" data-deadline="{{ $game->checkin_deadline->toIso8601String() }}">{{ max(0, now()->diffInSeconds($game->checkin_deadline, false)) }}s</span>
+            @if (! $game->hasJoined($myTeam->id))
+                @if ($canCheckIn)
+                    <form method="POST" action="{{ route('game.ready', $game) }}">
+                        @csrf
+                        <button type="submit" class="btn btn-primary">✅ We're ready</button>
+                    </form>
+                @else
+                    <span class="hint">Your captain <b>{{ $myTeam->captain?->name }}</b> checks the team in.</span>
+                @endif
+            @else
+                <span class="tag finished">✓ Ready</span>
+            @endif
+        </div>
+    </div>
+@endif
+
 @if (! $game)
     <div class="panel">
         <h2>No game yet</h2>

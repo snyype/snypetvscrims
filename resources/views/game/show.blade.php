@@ -11,6 +11,13 @@
     @include('game._live')
 </div>
 
+@if ($game && $game->hasTeams())
+    {{-- Outside the live box so it isn't re-rendered (the preview would reload every 3s). --}}
+    <div class="wrap" style="padding-bottom:60px">
+        @include('mod._overlay')
+    </div>
+@endif
+
 @push('scripts')
 <script>
 (() => {

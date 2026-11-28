@@ -54,7 +54,8 @@ class TitleController extends Controller
         return view('titles.history', [
             'title' => $title,
             'games' => $games,
-            'teams' => Team::orderBy('id')->get(),
+            // Teams that have won a game of this title (each game has its own teams).
+            'teams' => Team::whereIn('id', (clone $finished)->whereNotNull('winner_id')->pluck('winner_id'))->orderBy('name')->get(),
             'months' => $months,
             'filters' => $filters,
         ]);

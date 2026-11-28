@@ -16,10 +16,18 @@
             <span class="tag {{ $game->status }}">{{ $game->statusLabel() }}</span>
             <span class="tag">BO{{ $game->best_of }}</span>
             <a href="{{ route('mod.index') }}" class="btn btn-ghost btn-xs">← All games</a>
+            <form method="POST" action="{{ route('mod.games.copy', $game) }}" class="inline"
+                  onsubmit="return confirm('Make a new game with the same title, game, format and teams? (players still busy in another game are left out)')">
+                @csrf
+                <button type="submit" class="btn btn-ghost btn-xs" title="Same title, game, format, Discord server and teams — new date">⧉ Copy game</button>
+            </form>
         </div>
     </div>
 
     <div class="stack">
+        @if (! $game->hasTeams())
+            @include('mod._create-teams')
+        @else
         <div class="game-card">
             <div class="scoreline">
                 <span class="t" style="color: {{ $game->teamA->color }}">{{ $game->teamA->name }}</span>
@@ -30,7 +38,7 @@
                 Captains:
                 <b>{{ $game->teamA->captain?->name ?? 'none' }}</b> /
                 <b>{{ $game->teamB->captain?->name ?? 'none' }}</b>
-                · <a href="{{ route('mod.index') }}#captains" style="color:var(--cyan)">rename teams / change captains</a>
+                · <a href="#teams" style="color:var(--cyan)">edit teams &amp; captains</a>
             </p>
             @include('partials.game-meta', ['game' => $game])
             <form method="POST" action="{{ route('mod.games.schedule', $game) }}" class="form-row" style="justify-content:center">
@@ -43,6 +51,8 @@
                 @endif
             </form>
         </div>
+
+        @include('mod._teams-board')
 
         <div class="grid-2">
             {{-- Toss --}}
@@ -205,7 +215,7 @@
                     <h3>Invite the bot</h3>
                     @include('partials.copy-link', ['url' => $inv, 'label' => 'Bot invite link'])
                 @endif
-                <p class="hint">Discord isn't set up yet. Add <code>DISCORD_BOT_TOKEN</code> and <code>DISCORD_GUILD_SNYPETV</code> / <code>DISCORD_GUILD_ZENO</code> to the server's <code>.env</code>, then run <code>php artisan config:cache</code>.</p>
+                <p class="hint">Discord isn't set up yet. Add <code>DISCORD_BOT_TOKEN</code> and <code>DISCORD_GUILD_SNYPETV</code> / <code>DISCORD_GUILD_ZENO</code> to the server's <code>.env</code>.</p>
             @else
                 <form method="POST" action="{{ route('mod.games.discord', $game) }}" class="form-row">
                     @csrf
@@ -218,6 +228,7 @@
                     </select>
                     <button type="submit" class="btn btn-ghost btn-xs">Save</button>
                 </form>
+                @include('partials.contact-dev')
 
                 <div class="form-row" style="margin-top:14px">
                     <form method="POST" action="{{ route('mod.games.discord.move', $game) }}">
@@ -245,9 +256,9 @@
 
         {{-- Streams --}}
         <div class="panel">
-            <h2>📺 Streams <small>shown on the homepage while this is the current game</small></h2>
+            <h2>📺 Streams <small>shown under “Streamers live” on the homepage while this game is on</small></h2>
             @if ($game->streams->isEmpty())
-                <p class="hint">No stream links yet{{ auth()->user()->is_admin ? '' : ' — an admin can add them' }}. With none, the homepage hides its watch buttons.</p>
+                <p class="hint">No stream links yet. Add one below; with none, the homepage hides its watch buttons.</p>
             @else
                 <div class="table-wrap">
                     <table class="data">
@@ -255,16 +266,17 @@
                         <tbody>
                             @foreach ($game->streams as $s)
                                 <tr>
-                                    <td>@include('partials.stream-button', ['s' => $s, 'sm' => true])</td>
+                                    <td>
+                                        @include('partials.stream-button', ['s' => $s, 'sm' => true])
+                                        @unless ($s->isSupported())<span class="tag live" title="Not shown on the site: only YouTube, Kick, TikTok and Twitch are allowed">Not allowed — remove</span>@endunless
+                                    </td>
                                     <td><a href="{{ $s->url }}" target="_blank" rel="noopener" style="color:var(--cyan); word-break:break-all">{{ $s->url }}</a></td>
                                     <td>{{ $s->label ?? '—' }}</td>
                                     <td>
-                                        @if (auth()->user()->is_admin)
-                                            <form method="POST" action="{{ route('admin.streams.destroy', $s) }}" onsubmit="return confirm('Remove this stream link?')">
-                                                @csrf @method('DELETE')
-                                                <button type="submit" class="btn btn-danger btn-xs">Remove</button>
-                                            </form>
-                                        @endif
+                                        <form method="POST" action="{{ route('mod.streams.destroy', $s) }}" onsubmit="return confirm('Remove this stream link?')">
+                                            @csrf @method('DELETE')
+                                            <button type="submit" class="btn btn-danger btn-xs">Remove</button>
+                                        </form>
                                     </td>
                                 </tr>
                             @endforeach
@@ -273,16 +285,16 @@
                 </div>
             @endif
 
-            @if (auth()->user()->is_admin)
-                <h3>Add stream link</h3>
-                <form method="POST" action="{{ route('admin.streams.store', $game) }}" class="form-row">
+            <h3>Add stream link</h3>
+                <form method="POST" action="{{ route('mod.streams.store', $game) }}" class="form-row">
                     @csrf
-                    <input type="url" name="url" placeholder="https://www.youtube.com/watch?v=… · https://kick.com/… · https://twitch.tv/…" required maxlength="500" value="{{ old('url') }}" style="flex: 3 1 320px">
+                    <input type="url" name="url" placeholder="https://kick.com/… · https://twitch.tv/… · https://youtube.com/@… · https://www.tiktok.com/@…/live" required maxlength="500" value="{{ old('url') }}" style="flex: 3 1 320px"
+                           pattern="https?://((www|m)\.)?((youtube\.com|youtu\.be|kick\.com|twitch\.tv)/.+|tiktok\.com/@[A-Za-z0-9_.]{2,24}/live/?(\?.*)?)"
+                           title="A YouTube, Kick or Twitch channel/video link, or a TikTok LIVE link (tiktok.com/@username/live)">
                     <input type="text" name="label" placeholder="Label (optional)" maxlength="60" value="{{ old('label') }}" style="flex: 1 1 140px">
                     <button type="submit" class="btn btn-primary btn-xs">+ Add</button>
                 </form>
-                <p class="hint" style="margin-top:8px">YouTube, Kick and Twitch are detected from the link; anything else shows as a generic stream.</p>
-            @endif
+                <p class="hint" style="margin-top:8px">Only <b>YouTube</b>, <b>Kick</b>, <b>TikTok</b> and <b>Twitch</b> links are allowed. Paste the channel or video link; the platform is detected from it. TikTok must be the LIVE link: <code>https://www.tiktok.com/@username/live</code>.</p>
         </div>
 
         {{-- Veto board --}}
@@ -385,6 +397,8 @@
             </div>
         @endif
 
+        @include('mod._overlay')
+
         {{-- Restart + backups --}}
         <div class="panel" id="backups">
             <h2>♻️ Restart &amp; backups</h2>
@@ -397,6 +411,8 @@
             <h3>Backups</h3>
             @include('partials.backup-list', ['backups' => $game->backups->each->setRelation('game', $game)])
         </div>
+
+        @endif
 
         <form method="POST" action="{{ route('mod.games.destroy', $game) }}" onsubmit="return confirm('Delete this game and all its scores?')">
             @csrf @method('DELETE')

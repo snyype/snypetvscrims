@@ -1,28 +1,48 @@
 {{--
-    Polls /api/game-state every 5 seconds and reloads the page when the game changes
+    Polls /api/game-state and reloads the page when the game changes
     (veto step, scores, check-in result…). The API call also applies check-in deadlines,
     so no server scheduler/cron is needed.
+    Every 5s while a game is running or check-in is open; every 30s otherwise; paused while the tab is hidden
+    and checked right away when it becomes visible again.
     $gameId = game to watch (null = current game), $stamp = Game::stamp(), $pinned = watch $gameId specifically
 --}}
 @push('scripts')
 <script>
 (() => {
     const url = @json(route('api.game-state', ($pinned ?? false) && ($gameId ?? null) ? ['game' => $gameId] : []));
-    const last = @json(($gameId ?? '') . ':' . ($stamp ?? ''));
-    const poll = async () => {
-        if (document.hidden) return;
+    // $all = Game::happeningStamp(): watch every happening game (homepage). Otherwise one game.
+    const watchAll = @json(isset($all));
+    const last = watchAll ? @json($all ?? '') : @json(($gameId ?? '') . ':' . ($stamp ?? ''));
+    const ACTIVE = ['setup', 'veto', 'live'];
+    const FAST = 5000, SLOW = 30000;
+    let timer = null;
+    let delay = FAST;
+
+    const schedule = () => { clearTimeout(timer); timer = document.hidden ? null : setTimeout(poll, delay); };
+
+    async function poll() {
         try {
             const r = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
-            if (!r.ok) return;
-            const s = await r.json();
-            const now = `${s.id ?? ''}:${s.stamp ?? ''}`;
-            if (now === last) return;
-            // Don't wipe something the user is typing; try again next tick.
-            if (document.activeElement?.matches('input, select, textarea')) return;
-            location.reload();
+            if (r.ok) {
+                const s = await r.json();
+                delay = (ACTIVE.includes(s.status) || s.checkin?.open || (watchAll && s.happening > 0)) ? FAST : SLOW;
+                const now = watchAll ? (s.all ?? '') : `${s.id ?? ''}:${s.stamp ?? ''}`;
+                // Don't wipe something the user is typing; try again next tick.
+                if (now !== last && !document.activeElement?.matches('input, select, textarea') && !window.scrimsHasUnsaved?.()) {
+                    location.reload();
+                    return;
+                }
+            } else if (r.status === 429) {
+                delay = SLOW;
+            }
         } catch (_) {}
-    };
-    setInterval(poll, 5000);
+        schedule();
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) { clearTimeout(timer); timer = null; } else { poll(); }
+    });
+    schedule();
 })();
 </script>
 @endpush
