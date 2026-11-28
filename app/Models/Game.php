@@ -13,7 +13,7 @@ class Game extends Model
 {
     public const STATUSES = ['setup', 'veto', 'live', 'finished'];
 
-    protected $fillable = ['title', 'game_title_id', 'discord_guild', 'discord_synced_at', 'discord_sync_summary', 'best_of', 'status', 'team_a_id', 'team_b_id', 'toss_winner_id', 'veto_starter_id', 'map_pool_size', 'scheduled_at', 'winner_id', 'finished_at',
+    protected $fillable = ['title', 'game_title_id', 'discord_guild', 'discord_synced_at', 'discord_sync_summary', 'discord_cleaned_at', 'best_of', 'status', 'team_a_id', 'team_b_id', 'toss_winner_id', 'veto_starter_id', 'map_pool_size', 'scheduled_at', 'winner_id', 'finished_at',
         'checkin_started_at', 'checkin_deadline', 'checkin_resolved_at', 'team_a_joined_at', 'team_b_joined_at', 'forfeit_team_id'];
 
     /** Check-in window length and the buffer an admin can add. */
@@ -27,6 +27,7 @@ class Game extends Model
             'checkin_started_at' => 'datetime', 'checkin_deadline' => 'datetime', 'checkin_resolved_at' => 'datetime',
             'team_a_joined_at' => 'datetime', 'team_b_joined_at' => 'datetime',
             'discord_synced_at' => 'datetime',
+            'discord_cleaned_at' => 'datetime',
         ];
     }
 
@@ -351,7 +352,8 @@ class Game extends Model
             return false;
         }
 
-        $resolved = DB::transaction(function () {
+        $finishedByDq = false;
+        $resolved = DB::transaction(function () use (&$finishedByDq) {
             $game = static::lockForUpdate()->find($this->id);
             if (! $game || ! $game->checkinOpen() || $game->checkin_deadline->isFuture()) {
                 return false;
@@ -370,6 +372,7 @@ class Game extends Model
                     'checkin_resolved_at' => now(),
                 ]);
                 \App\Support\Leaderboard::scoreGame($game);
+                $finishedByDq = true;
             } else {
                 $game->update(['checkin_resolved_at' => now()]);
             }
@@ -378,6 +381,11 @@ class Game extends Model
         });
 
         $this->refresh();
+
+        // A disqualification ends the game: send players back from the Discord team channels.
+        if ($finishedByDq) {
+            \App\Services\Discord::afterGameFinished($this);
+        }
 
         return $resolved;
     }

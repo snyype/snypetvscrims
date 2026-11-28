@@ -670,31 +670,55 @@ class ScrimsFlowTest extends TestCase
         $this->get('/matches/999999')->assertNotFound();
     }
 
-    private function fakeDiscord(array $existingChannels = []): void
+    /** Current voice channel per Discord user id in the fake API (null = not in voice). */
+    private array $voice = [];
+
+    private function fakeDiscord(?array $existingChannels = null): void
     {
         config()->set('services.discord.token', 'test-token');
         config()->set('services.discord.guilds', ['snypetv' => ['label' => 'SnYpeTV', 'id' => '111'], 'zeno' => ['label' => 'Zeno', 'id' => '222']]);
         config()->set('services.discord.category', 'Scrims');
 
+        $channels = $existingChannels ?? [['id' => '700', 'name' => 'General', 'type' => 2]];
+        $this->voice = ['100000000000000001' => '700', '100000000000000002' => null];
         $next = 900;
-        Http::fake(function ($request) use ($existingChannels, &$next) {
+
+        Http::fake(function ($request) use (&$channels, &$next) {
             $url = $request->url();
             $m = $request->method();
             if ($m === 'GET' && str_ends_with($url, '/guilds/111/channels')) {
-                return Http::response($existingChannels);
+                return Http::response(array_values($channels));
             }
             if ($m === 'POST' && str_ends_with($url, '/guilds/111/channels')) {
-                return Http::response(['id' => (string) ++$next, 'name' => $request['name'], 'type' => $request['type']]);
+                $c = ['id' => (string) ++$next, 'name' => $request['name'], 'type' => $request['type'], 'parent_id' => $request['parent_id'] ?? null];
+                $channels[] = $c;
+
+                return Http::response($c);
             }
-            if ($m === 'PATCH' && str_contains($url, '/channels/')) {
+            if ($m === 'DELETE' && preg_match('#/channels/(\d+)$#', $url, $mm)) {
+                $channels = array_filter($channels, fn ($c) => $c['id'] !== $mm[1]);
+
+                return Http::response([]);
+            }
+            if ($m === 'PATCH' && preg_match('#/channels/\d+$#', $url)) {
                 return Http::response(['id' => 'x']);
             }
-            if ($m === 'PATCH' && str_contains($url, '/members/')) {
-                return match (true) {
-                    str_ends_with($url, '/members/100000000000000001') => Http::response([], 200),
-                    str_ends_with($url, '/members/100000000000000002') => Http::response(['code' => 40032, 'message' => 'Target user is not connected to voice.'], 400),
-                    default => Http::response(['code' => 10007, 'message' => 'Unknown Member'], 404),
-                };
+            if (preg_match('#/guilds/111/(voice-states|members)/(\d+)$#', $url, $mm)) {
+                [$all, $kind, $uid] = $mm;
+                if (! array_key_exists($uid, $this->voice)) {
+                    return Http::response(['code' => 10007, 'message' => 'Unknown Member'], 404);
+                }
+                if ($kind === 'voice-states') {
+                    return $this->voice[$uid] === null
+                        ? Http::response(['code' => 10065, 'message' => 'Unknown Voice State'], 404)
+                        : Http::response(['channel_id' => $this->voice[$uid], 'user_id' => $uid]);
+                }
+                if ($this->voice[$uid] === null) {
+                    return Http::response(['code' => 40032, 'message' => 'Target user is not connected to voice.'], 400);
+                }
+                $this->voice[$uid] = $request['channel_id'];
+
+                return Http::response([], 200);
             }
 
             return Http::response([], 500);
@@ -816,5 +840,72 @@ class ScrimsFlowTest extends TestCase
         $game = $this->checkinGame();
         $game->update(['discord_guild' => 'zeno']);
         $this->actingAs($admin)->get("/mod/games/{$game->id}")->assertSee("isn't in <b>Zeno</b> yet", false)->assertSee('guild_id=222', false);
+    }
+
+    public function test_players_are_moved_back_and_channels_cleaned_when_game_finishes(): void
+    {
+        $this->fakeDiscord();
+        $mod = User::factory()->create(['is_moderator' => true]);
+        $p1 = User::factory()->create(['name' => 'Returner', 'team_id' => $this->ashimpo->id, 'discord_id' => '100000000000000001']);
+        $game = Game::create(['title' => 'Return night', 'game_title_id' => $this->cs2->id, 'discord_guild' => 'snypetv', 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id]);
+
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/discord/move")->assertSessionHas('status');
+        $this->assertSame('902', $this->voice['100000000000000001']); // team channel
+        $this->assertSame('700', \DB::table('game_discord_moves')->where('user_id', $p1->id)->value('from_channel_id'));
+
+        // declare winner -> moved back to General, team channels + empty category deleted
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/map", ['random' => 1]);
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/winner", ['winner_id' => $this->ashimpo->id])
+            ->assertSessionHas('status', 'Team Ashimpo wins! Leaderboard updated. Discord: 1 moved back, 2 team channels deleted.');
+
+        $this->assertSame('700', $this->voice['100000000000000001']);
+        Http::assertSent(fn ($r) => $r->method() === 'DELETE' && str_ends_with($r->url(), '/channels/902'));
+        Http::assertSent(fn ($r) => $r->method() === 'DELETE' && str_ends_with($r->url(), '/channels/903'));
+        Http::assertSent(fn ($r) => $r->method() === 'DELETE' && str_ends_with($r->url(), '/channels/901')); // Scrims category
+        $this->assertSame(0, \DB::table('team_discord_channels')->count());
+        $this->assertNotNull($game->fresh()->discord_cleaned_at);
+        $this->actingAs($mod)->get("/mod/games/{$game->id}")->assertSee('Moved back');
+
+        // runs once: clearing and re-declaring the winner doesn't call Discord again
+        $before = count(Http::recorded());
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/winner", ['winner_id' => '']);
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/winner", ['winner_id' => $this->ashimpo->id]);
+        $this->assertSame($before, count(Http::recorded()));
+    }
+
+    public function test_disqualification_also_moves_players_back(): void
+    {
+        $this->fakeDiscord();
+        $admin = User::factory()->create(['is_admin' => true]);
+        User::factory()->create(['team_id' => $this->ashimpo->id, 'discord_id' => '100000000000000001']);
+        $game = $this->checkinGame();
+        $game->update(['discord_guild' => 'snypetv']);
+
+        $this->actingAs($admin)->post("/mod/games/{$game->id}/discord/move");
+        $this->assertSame('902', $this->voice['100000000000000001']);
+
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin");
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin/joined", ['team_id' => $this->ashimpo->id, 'joined' => 1]);
+        $this->travel(301)->seconds();
+        auth()->logout();
+        $this->getJson('/api/game-state')->assertJsonPath('status', 'finished');
+
+        $this->assertSame('700', $this->voice['100000000000000001']);
+        $this->assertNotNull($game->fresh()->discord_cleaned_at);
+    }
+
+    public function test_manual_move_back_button_and_people_who_already_left(): void
+    {
+        $this->fakeDiscord();
+        $mod = User::factory()->create(['is_moderator' => true]);
+        User::factory()->create(['name' => 'Leaver', 'team_id' => $this->ashimpo->id, 'discord_id' => '100000000000000001']);
+        $game = Game::create(['title' => 'Manual', 'game_title_id' => $this->cs2->id, 'discord_guild' => 'snypetv', 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id]);
+
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/discord/move");
+        $this->voice['100000000000000001'] = null; // they disconnected
+
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/discord/return")
+            ->assertSessionHas('status', 'Discord: 1 had already left, 2 team channels deleted.');
+        Http::assertNotSent(fn ($r) => $r->method() === 'PATCH' && str_contains($r->url(), '/members/') && ($r['channel_id'] ?? null) === '700');
     }
 }

@@ -219,16 +219,26 @@
                     <button type="submit" class="btn btn-ghost btn-xs">Save</button>
                 </form>
 
-                <form method="POST" action="{{ route('mod.games.discord.move', $game) }}" style="margin-top:14px">
-                    @csrf
-                    <button type="submit" class="btn btn-cyan btn-xs" @disabled(! $game->discord_guild)>🔊 Move players to team channels</button>
-                </form>
+                <div class="form-row" style="margin-top:14px">
+                    <form method="POST" action="{{ route('mod.games.discord.move', $game) }}">
+                        @csrf
+                        <button type="submit" class="btn btn-cyan btn-xs" @disabled(! $game->discord_guild)>🔊 Move players to team channels</button>
+                    </form>
+                    <form method="POST" action="{{ route('mod.games.discord.return', $game) }}" onsubmit="return confirm('Move everyone back to where they were and delete the team channels?')">
+                        @csrf
+                        <button type="submit" class="btn btn-ghost btn-xs" @disabled(! $game->discord_guild)>↩ Move back &amp; clean up</button>
+                    </form>
+                </div>
                 <p class="hint" style="margin-top:8px">
                     The bot creates a <b>{{ config('services.discord.category') }}</b> category with a voice channel per team ({{ $game->teamA->name }}, {{ $game->teamB->name }}) and moves each player who is <b>already in a voice channel</b> on that server.
                     It also runs automatically when check-in completes with both teams joined.
+                    When the game finishes (winner declared or disqualification), everyone still in a team channel is moved back to where they were and the team channels are deleted.
                 </p>
                 @if ($game->discord_synced_at)
                     <p class="coin" style="margin-top:8px">Last move: <b>{{ $game->discord_sync_summary }}</b> · {{ $game->discord_synced_at->format('M j, g:i:s A') }}</p>
+                @endif
+                @if ($game->discord_cleaned_at)
+                    <p class="coin">↩ Moved back &amp; channels cleaned up · {{ $game->discord_cleaned_at->format('M j, g:i:s A') }}</p>
                 @endif
             @endif
         </div>

@@ -65,6 +65,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/games/{game}/restart', [ModController::class, 'restart'])->name('games.restart');
         Route::post('/games/{game}/discord', [ModController::class, 'setDiscordGuild'])->name('games.discord');
         Route::post('/games/{game}/discord/move', [ModController::class, 'moveToChannels'])->name('games.discord.move');
+        Route::post('/games/{game}/discord/return', [ModController::class, 'returnFromChannels'])->name('games.discord.return');
         Route::post('/games/{game}/backups/{backup}/restore', [ModController::class, 'restoreBackup'])->name('games.backups.restore')->scopeBindings();
         Route::post('/titles', [ModController::class, 'storeTitle'])->name('titles.store');
         Route::post('/titles/{title}', [ModController::class, 'updateTitle'])->name('titles.update');

@@ -101,6 +101,17 @@ class ModController extends Controller
         return back()->with('status', 'Discord: '.Discord::summarize($result).'.'.self::discordDetail($result));
     }
 
+    public function returnFromChannels(Game $game, Discord $discord): RedirectResponse
+    {
+        try {
+            $result = $discord->returnGamePlayers($game);
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('status', 'Discord: '.Discord::summarizeReturn($result).'.');
+    }
+
     /** "Not in voice: A, B" style detail for the flash message. */
     public static function discordDetail(array $r): string
     {
@@ -288,7 +299,11 @@ class ModController extends Controller
         // Game over -> score every player for the leaderboard (or clear scores if the winner was removed).
         Leaderboard::scoreGame($game);
 
-        return back()->with('status', $game->winner ? $game->winner->name.' wins! Leaderboard updated.' : 'Winner cleared.');
+        // ...and send everyone back from the Discord team channels, then delete those channels.
+        $discord = $game->status === 'finished' ? Discord::afterGameFinished($game) : null;
+
+        return back()->with('status', ($game->winner ? $game->winner->name.' wins! Leaderboard updated.' : 'Winner cleared.')
+            .($discord ? " Discord: {$discord}." : ''));
     }
 
     /** Mods/admins: set team name and captain. */
