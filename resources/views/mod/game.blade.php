@@ -1,0 +1,219 @@
+@extends('layouts.app')
+
+@section('title', $game->title)
+
+@section('content')
+@php
+    $wins = $game->mapWins();
+    $teams = [$game->teamA, $game->teamB];
+    $stepTeam = $step ? ($step['team_id'] === $game->team_a_id ? $game->teamA : $game->teamB) : null;
+@endphp
+<div class="wrap page">
+    <div class="page-head">
+        <h1><span class="script">Game #{{ $game->id }}</span><span class="block">{{ $game->title }}</span></h1>
+        <div class="form-row">
+            <span class="tag {{ $game->status }}">{{ $game->statusLabel() }}</span>
+            <span class="tag">BO{{ $game->best_of }}</span>
+            <a href="{{ route('mod.index') }}" class="btn btn-ghost btn-xs">← All games</a>
+        </div>
+    </div>
+
+    <div class="stack">
+        <div class="game-card">
+            <div class="scoreline">
+                <span class="t" style="color: {{ $game->teamA->color }}">{{ $game->teamA->name }}</span>
+                <span class="s">{{ $wins[$game->team_a_id] }} : {{ $wins[$game->team_b_id] }}</span>
+                <span class="t" style="color: {{ $game->teamB->color }}">{{ $game->teamB->name }}</span>
+            </div>
+            <p class="coin" style="text-align:center">
+                Captains:
+                <b>{{ $game->teamA->captain?->name ?? 'none' }}</b> /
+                <b>{{ $game->teamB->captain?->name ?? 'none' }}</b>
+                · <a href="{{ route('mod.index') }}#captains" style="color:var(--cyan)">change</a>
+            </p>
+        </div>
+
+        <div class="grid-2">
+            {{-- Toss --}}
+            <div class="panel">
+                <h2>🪙 Toss</h2>
+                @if ($game->tossWinner)
+                    <p class="coin"><b>{{ $game->tossWinner->name }}</b> won the toss.</p>
+                @else
+                    <p class="hint">Flip a coin to decide who starts the veto.</p>
+                @endif
+
+                @if ($game->status === 'setup')
+                    <div class="form-row" style="margin-top:12px">
+                        <form method="POST" action="{{ route('mod.games.toss', $game) }}">
+                            @csrf
+                            <button class="btn btn-primary btn-xs" type="submit">{{ $game->tossWinner ? 'Re-flip' : 'Flip coin' }}</button>
+                        </form>
+                    </div>
+
+                    <h3>Veto starts with</h3>
+                    <form method="POST" action="{{ route('mod.games.starter', $game) }}" class="form-row">
+                        @csrf
+                        <select name="veto_starter_id" aria-label="Team that bans first">
+                            <option value="" disabled @selected(! $game->veto_starter_id)>Choose…</option>
+                            @foreach ($teams as $t)
+                                <option value="{{ $t->id }}" @selected($game->veto_starter_id === $t->id)>{{ $t->name }}</option>
+                            @endforeach
+                        </select>
+                        <button class="btn btn-ghost btn-xs" type="submit">Set</button>
+                    </form>
+                    <p class="hint" style="margin-top:8px">The toss winner starts by default; change it if they choose to let the other team go first.</p>
+                @else
+                    <p class="coin" style="margin-top:8px">Veto started by <b>{{ $game->vetoStarter?->name ?? '—' }}</b>.</p>
+                @endif
+            </div>
+
+            {{-- Map select --}}
+            <div class="panel">
+                <h2>🗺️ Map select</h2>
+                @if ($game->status === 'setup')
+                    <p class="hint">Start the pick/ban phase for captains, or skip it and set the map yourself.</p>
+                    <div class="form-row" style="margin-top:12px">
+                        <form method="POST" action="{{ route('mod.games.veto.start', $game) }}">
+                            @csrf
+                            <button class="btn btn-cyan btn-xs" type="submit" @disabled(! $game->veto_starter_id)>Start pick/ban</button>
+                        </form>
+                    </div>
+                @elseif ($game->status === 'veto')
+                    <p class="hint">Pick/ban in progress — captains act on <b>/game</b>. You can act for the team on turn below.</p>
+                @else
+                    <p class="hint">Maps are locked in.</p>
+                @endif
+
+                @if ($game->status !== 'finished')
+                    <h3>Set map directly</h3>
+                    <form method="POST" action="{{ route('mod.games.map', $game) }}" class="form-row">
+                        @csrf
+                        <select name="map_id" aria-label="Map">
+                            @foreach ($allMaps as $m)
+                                <option value="{{ $m->id }}">{{ $m->name }}</option>
+                            @endforeach
+                        </select>
+                        <button class="btn btn-ghost btn-xs" type="submit" onclick="return confirm('Skip the veto and play this map?')">Set map</button>
+                        <button class="btn btn-ghost btn-xs" type="submit" name="random" value="1" onclick="return confirm('Skip the veto and play a random map?')">🎲 Random</button>
+                    </form>
+
+                    @if ($game->status !== 'setup')
+                        <form method="POST" action="{{ route('mod.games.veto.reset', $game) }}" style="margin-top:12px" onsubmit="return confirm('Clear all bans/picks and go back to setup?')">
+                            @csrf
+                            <button class="btn btn-danger btn-xs" type="submit">Reset veto</button>
+                        </form>
+                    @endif
+                @endif
+            </div>
+        </div>
+
+        {{-- Veto board --}}
+        @if ($game->status !== 'setup' || $game->vetoes->isNotEmpty())
+            <div class="panel">
+                <h2>Pick / ban</h2>
+                @if ($step)
+                    <div class="turn mine">
+                        <span><b style="color: {{ $stepTeam->color }}">{{ $stepTeam->name }}</b> to <b>{{ strtoupper($step['action']) }}</b> · step {{ $step['index'] + 1 }} of {{ count($game->vetoSequence()) }}</span>
+                        <form method="POST" action="{{ route('mod.games.veto.random', $game) }}">
+                            @csrf
+                            <button class="btn btn-ghost btn-xs" type="submit">🎲 Random {{ $step['action'] }} for them</button>
+                        </form>
+                    </div>
+                @endif
+                @include('partials.veto-board', [
+                    'remaining' => $game->status === 'veto' ? $remaining : collect(),
+                    'canAct' => (bool) $step,
+                    'action' => route('mod.games.veto', $game),
+                ])
+            </div>
+        @endif
+
+        {{-- Scores --}}
+        @if (in_array($game->status, ['live', 'finished']))
+            <form method="POST" action="{{ route('mod.games.scores', $game) }}" class="panel">
+                @csrf
+                <h2>Scores</h2>
+
+                <h3>Rounds per map</h3>
+                <div class="table-wrap">
+                    <table class="data">
+                        <thead><tr><th>Map</th><th class="num" style="color:{{ $game->teamA->color }}">{{ $game->teamA->name }}</th><th class="num" style="color:{{ $game->teamB->color }}">{{ $game->teamB->name }}</th></tr></thead>
+                        <tbody>
+                            @foreach ($game->playedMaps() as $gm)
+                                <tr>
+                                    <td><b>{{ $gm->map->name }}</b> <span class="tag {{ $gm->action === 'decider' ? 'cap' : 'mod' }}">{{ $gm->action }}</span></td>
+                                    <td class="num"><input type="number" name="rounds[{{ $gm->id }}][a]" value="{{ $gm->team_a_rounds }}" min="0" max="99" aria-label="{{ $game->teamA->name }} rounds on {{ $gm->map->name }}"></td>
+                                    <td class="num"><input type="number" name="rounds[{{ $gm->id }}][b]" value="{{ $gm->team_b_rounds }}" min="0" max="99" aria-label="{{ $game->teamB->name }} rounds on {{ $gm->map->name }}"></td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="grid-2" style="margin-top:8px">
+                    @foreach ($teams as $t)
+                        <div>
+                            <h3 style="color: {{ $t->color }}">{{ $t->name }} — K / D / A</h3>
+                            @if ($t->players->isEmpty())
+                                <p class="hint">No players on this team.</p>
+                            @else
+                                <div class="table-wrap">
+                                    <table class="data">
+                                        <thead><tr><th>Player</th><th class="num">K</th><th class="num">D</th><th class="num">A</th></tr></thead>
+                                        <tbody>
+                                            @foreach ($t->players as $p)
+                                                @php($s = $stats[$p->id] ?? null)
+                                                <tr>
+                                                    <td>{{ $p->name }} @if ($t->captain_id === $p->id) <span class="tag cap">C</span> @endif</td>
+                                                    <td class="num"><input type="number" name="stats[{{ $p->id }}][kills]" value="{{ $s?->kills ?? 0 }}" min="0" max="999" aria-label="{{ $p->name }} kills"></td>
+                                                    <td class="num"><input type="number" name="stats[{{ $p->id }}][deaths]" value="{{ $s?->deaths ?? 0 }}" min="0" max="999" aria-label="{{ $p->name }} deaths"></td>
+                                                    <td class="num"><input type="number" name="stats[{{ $p->id }}][assists]" value="{{ $s?->assists ?? 0 }}" min="0" max="999" aria-label="{{ $p->name }} assists"></td>
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                            @endif
+                        </div>
+                    @endforeach
+                </div>
+
+                <div style="margin-top:16px"><button type="submit" class="btn btn-primary">Save scores</button></div>
+            </form>
+
+            {{-- Winner --}}
+            <div class="panel">
+                <h2>🏆 Winner</h2>
+                @php($suggest = $wins[$game->team_a_id] === $wins[$game->team_b_id] ? null : ($wins[$game->team_a_id] > $wins[$game->team_b_id] ? $game->team_a_id : $game->team_b_id))
+                <form method="POST" action="{{ route('mod.games.winner', $game) }}" class="form-row">
+                    @csrf
+                    <select name="winner_id" aria-label="Winner">
+                        <option value="">— Undecided —</option>
+                        @foreach ($teams as $t)
+                            <option value="{{ $t->id }}" @selected(($game->winner_id ?? $suggest) === $t->id)>{{ $t->name }}</option>
+                        @endforeach
+                    </select>
+                    <button class="btn btn-primary btn-xs" type="submit">{{ $game->winner ? 'Update' : 'Declare winner' }}</button>
+                </form>
+                <p class="hint" style="margin-top:8px">
+                    @if ($game->winner)
+                        {{ $game->winner->name }} won · finished {{ $game->finished_at?->format('M j, H:i') }}.
+                    @elseif ($suggest)
+                        Based on round scores, {{ $suggest === $game->team_a_id ? $game->teamA->name : $game->teamB->name }} is ahead.
+                    @else
+                        Declaring a winner marks the game finished.
+                    @endif
+                </p>
+            </div>
+        @endif
+
+        <form method="POST" action="{{ route('mod.games.destroy', $game) }}" onsubmit="return confirm('Delete this game and all its scores?')">
+            @csrf @method('DELETE')
+            <button type="submit" class="btn btn-danger btn-xs">Delete game</button>
+        </form>
+    </div>
+</div>
+
+@include('partials.poll', ['gameId' => $game->id, 'stamp' => $game->stamp(), 'pinned' => true])
+@endsection

@@ -1,0 +1,61 @@
+<?php
+
+use App\Http\Controllers\AdminController;
+use App\Http\Controllers\Auth\BrassSsoController;
+use App\Http\Controllers\GameController;
+use App\Http\Controllers\ModController;
+use App\Models\Game;
+use App\Models\Team;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/', function () {
+    return view('home', [
+        'teams' => Team::with(['players', 'captain'])->orderBy('id')->get(),
+        'game' => Game::current()?->load(['teamA', 'teamB', 'winner', 'vetoes.map']),
+    ]);
+})->name('home');
+
+Route::middleware('guest')->group(function () {
+    Route::get('/auth/brass', [BrassSsoController::class, 'redirect'])->name('sso.redirect');
+    Route::get('/callback', [BrassSsoController::class, 'callback'])->name('sso.callback');
+});
+
+Route::middleware('auth')->group(function () {
+    Route::post('/logout', [BrassSsoController::class, 'logout'])->name('logout');
+
+    Route::get('/game/state', [GameController::class, 'state'])->name('game.state');
+
+    // Players: logged in + on a team
+    Route::middleware('role:player')->group(function () {
+        Route::get('/game', [GameController::class, 'show'])->name('game');
+        Route::post('/game/{game}/veto', [GameController::class, 'veto'])->name('game.veto');
+    });
+
+    // Moderators + admins
+    Route::middleware('role:staff')->prefix('mod')->name('mod.')->group(function () {
+        Route::get('/', [ModController::class, 'index'])->name('index');
+        Route::post('/games', [ModController::class, 'storeGame'])->name('games.store');
+        Route::get('/games/{game}', [ModController::class, 'show'])->name('games.show');
+        Route::delete('/games/{game}', [ModController::class, 'destroyGame'])->name('games.destroy');
+        Route::post('/games/{game}/toss', [ModController::class, 'toss'])->name('games.toss');
+        Route::post('/games/{game}/starter', [ModController::class, 'setStarter'])->name('games.starter');
+        Route::post('/games/{game}/veto/start', [ModController::class, 'startVeto'])->name('games.veto.start');
+        Route::post('/games/{game}/veto', [ModController::class, 'veto'])->name('games.veto');
+        Route::post('/games/{game}/veto/random', [ModController::class, 'randomVeto'])->name('games.veto.random');
+        Route::post('/games/{game}/veto/reset', [ModController::class, 'resetVeto'])->name('games.veto.reset');
+        Route::post('/games/{game}/map', [ModController::class, 'setMap'])->name('games.map');
+        Route::post('/games/{game}/scores', [ModController::class, 'updateScores'])->name('games.scores');
+        Route::post('/games/{game}/winner', [ModController::class, 'setWinner'])->name('games.winner');
+        Route::post('/teams/{team}/captain', [ModController::class, 'setCaptain'])->name('teams.captain');
+    });
+
+    // Admins
+    Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/', [AdminController::class, 'index'])->name('index');
+        Route::patch('/users/{user}', [AdminController::class, 'updateUser'])->name('users.update');
+        Route::post('/maps', [AdminController::class, 'storeMap'])->name('maps.store');
+        Route::patch('/maps/{map}', [AdminController::class, 'updateMap'])->name('maps.update');
+        Route::delete('/maps/{map}', [AdminController::class, 'destroyMap'])->name('maps.destroy');
+    });
+});
+

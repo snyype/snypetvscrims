@@ -1,0 +1,31 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('teams', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('slug')->unique();
+            $table->string('color', 20)->default('#ff2e88');
+            $table->foreignId('captain_id')->nullable()->constrained('users')->nullOnDelete();
+            $table->timestamps();
+        });
+
+        DB::table('teams')->insert([
+            ['name' => 'Team Ashimpo', 'slug' => 'ashimpo', 'color' => '#ff7a18', 'created_at' => now(), 'updated_at' => now()],
+            ['name' => 'Team Mercyless', 'slug' => 'mercyless', 'color' => '#22d3ff', 'created_at' => now(), 'updated_at' => now()],
+        ]);
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('teams');
+    }
+};
