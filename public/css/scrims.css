@@ -725,3 +725,14 @@ table.lb tr.me td { background: rgba(34,211,255,.08); }
 .vlog li .tag { min-width: 72px; justify-content: center; }
 input.discord-id { width: 190px; font-variant-numeric: tabular-nums; font-size: 13px; height: 38px; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; background: rgba(255,255,255,.08); padding: 1px 6px; border-radius: 6px; color: var(--ink); }
+
+/* ---------- Copyable links / Discord bot ---------- */
+.copy-link { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.copy-link input { flex: 1 1 320px; min-width: 0; height: 38px; font-size: 13px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); background: rgba(11,6,24,.7); border: 1px solid rgba(255,255,255,.16); border-radius: 10px; padding: 0 12px; }
+.copy-link .btn { width: auto; }
+.bot-servers { display: grid; gap: 10px; }
+.bot-server { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 14px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); }
+.bot-server.ok { border-color: rgba(83,252,24,.35); }
+.bot-server.missing { border-color: rgba(255,59,92,.45); }
+.bot-server small { display: block; font-size: 12px; }
+.bot-server .copy-link { grid-column: 1 / -1; }

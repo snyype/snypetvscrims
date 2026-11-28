@@ -37,6 +37,8 @@ return [
 
     'discord' => [
         'token' => env('DISCORD_BOT_TOKEN'),
+        // Application (client) id for the invite link; worked out from the token when not set.
+        'client_id' => env('DISCORD_CLIENT_ID'),
         // Servers a game can be played on: key => [label, guild id]. Empty ids are hidden.
         'guilds' => array_filter([
             'snypetv' => ['label' => env('DISCORD_GUILD_SNYPETV_LABEL', 'SnYpeTV'), 'id' => env('DISCORD_GUILD_SNYPETV')],

@@ -192,7 +192,19 @@
         {{-- Discord --}}
         <div class="panel" id="discord">
             <h2>🎧 Discord <small>move each team into its own voice channel</small></h2>
+            @php($sel = collect(\App\Services\Discord::serverStatus())->firstWhere('key', $game->discord_guild))
+            @if ($sel && $sel['joined'] === false)
+                <div class="checkin-status dq" style="justify-content:flex-start; text-align:left; margin-bottom:12px">
+                    The bot isn't in <b>{{ $sel['label'] }}</b> yet — invite it first:
+                </div>
+                @include('partials.copy-link', ['url' => $sel['invite'], 'label' => 'Invite to '.$sel['label']])
+                <div style="height:12px"></div>
+            @endif
             @if (! $discordReady)
+                @if ($inv = \App\Services\Discord::inviteUrl())
+                    <h3>Invite the bot</h3>
+                    @include('partials.copy-link', ['url' => $inv, 'label' => 'Bot invite link'])
+                @endif
                 <p class="hint">Discord isn't set up yet. Add <code>DISCORD_BOT_TOKEN</code> and <code>DISCORD_GUILD_SNYPETV</code> / <code>DISCORD_GUILD_ZENO</code> to the server's <code>.env</code>, then run <code>php artisan config:cache</code>.</p>
             @else
                 <form method="POST" action="{{ route('mod.games.discord', $game) }}" class="form-row">

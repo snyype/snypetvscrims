@@ -26,6 +26,67 @@ class Discord
     private const NOT_IN_VOICE = 40032;   // "Target user is not connected to voice"
     private const UNKNOWN_MEMBER = 10007;
 
+    /** View Channel + Manage Channels + Connect + Move Members */
+    public const INVITE_PERMISSIONS = 1024 | 16 | 1048576 | 16777216;
+
+    /** Bot application id: DISCORD_CLIENT_ID, or decoded from the first part of the bot token. */
+    public static function clientId(): ?string
+    {
+        if ($id = config('services.discord.client_id')) {
+            return (string) $id;
+        }
+
+        $first = explode('.', (string) config('services.discord.token'))[0] ?? '';
+        $decoded = base64_decode(strtr($first, '-_', '+/').str_repeat('=', (4 - strlen($first) % 4) % 4), true);
+
+        return $decoded !== false && ctype_digit($decoded) ? $decoded : null;
+    }
+
+    /** "Add to server" link with exactly the permissions the bot needs. Pre-selects a server when given. */
+    public static function inviteUrl(?string $guildId = null): ?string
+    {
+        $clientId = self::clientId();
+        if (! $clientId) {
+            return null;
+        }
+
+        return 'https://discord.com/oauth2/authorize?'.http_build_query(array_filter([
+            'client_id' => $clientId,
+            'permissions' => self::INVITE_PERMISSIONS,
+            'scope' => 'bot',
+            'guild_id' => $guildId,
+            'disable_guild_select' => $guildId ? 'true' : null,
+        ]));
+    }
+
+    /** Ids of the servers the bot is in (cached for a minute). Null if Discord can't be reached. */
+    public static function botGuildIds(): ?array
+    {
+        if (blank(config('services.discord.token'))) {
+            return null;
+        }
+
+        return \Illuminate\Support\Facades\Cache::remember('discord:bot-guilds', 60, function () {
+            $res = (new self)->send('get', '/users/@me/guilds');
+
+            return $res->successful() ? collect($res->json())->pluck('id')->map(fn ($id) => (string) $id)->all() : null;
+        });
+    }
+
+    /** Configured servers with whether the bot has joined and an invite link for each. */
+    public static function serverStatus(): array
+    {
+        $joined = self::botGuildIds();
+
+        return collect(self::guilds())->map(fn ($g, $key) => [
+            'key' => $key,
+            'label' => $g['label'],
+            'id' => $g['id'],
+            'joined' => $joined === null ? null : in_array((string) $g['id'], $joined, true),
+            'invite' => self::inviteUrl($g['id']),
+        ])->values()->all();
+    }
+
     public static function configured(): bool
     {
         return filled(config('services.discord.token')) && ! empty(config('services.discord.guilds'));

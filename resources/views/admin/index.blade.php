@@ -67,6 +67,12 @@
             @endif
         </div>
 
+        {{-- Discord bot --}}
+        <div class="panel" id="discord-bot">
+            <h2>🤖 Discord bot <small>moves players into team voice channels</small></h2>
+            @include('partials.discord-bot')
+        </div>
+
         {{-- Game backups --}}
         <div class="panel" id="backups">
             <h2>♻️ Game backups <small>latest 20 · saved on every restart / restore</small></h2>

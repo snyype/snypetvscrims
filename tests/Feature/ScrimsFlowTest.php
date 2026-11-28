@@ -788,4 +788,33 @@ class ScrimsFlowTest extends TestCase
         $this->actingAs($admin)->get("/mod/games/{$game->id}")->assertSee('DISCORD_BOT_TOKEN');
         $this->actingAs($admin)->post("/mod/games/{$game->id}/discord/move")->assertSessionHas('error');
     }
+
+    public function test_bot_invite_link_and_server_status(): void
+    {
+        // client id is decoded from the first part of the bot token
+        config()->set('services.discord.token', base64_encode('1576277218185838783').'.abc.def');
+        config()->set('services.discord.client_id', null);
+        config()->set('services.discord.guilds', ['snypetv' => ['label' => 'SnYpeTV', 'id' => '111'], 'zeno' => ['label' => 'Zeno', 'id' => '222']]);
+        $this->assertSame('1576277218185838783', Discord::clientId());
+        $this->assertSame(
+            'https://discord.com/oauth2/authorize?client_id=1576277218185838783&permissions=17826832&scope=bot&guild_id=111&disable_guild_select=true',
+            Discord::inviteUrl('111')
+        );
+
+        Http::fake(['discord.com/api/v10/users/@me/guilds' => Http::response([['id' => '111', 'name' => 'SnYpeTV']])]);
+        $status = collect(Discord::serverStatus())->keyBy('key');
+        $this->assertTrue($status['snypetv']['joined']);
+        $this->assertFalse($status['zeno']['joined']);
+
+        $admin = User::factory()->create(['is_admin' => true]);
+        $this->actingAs($admin)->get('/admin')->assertOk()
+            ->assertSee('Discord bot')->assertSee('Copy link')
+            ->assertSee('client_id=1576277218185838783', false)
+            ->assertSee('Bot joined')->assertSee('Bot not in server');
+
+        // match on a server the bot hasn't joined -> invite prompt on the match page
+        $game = $this->checkinGame();
+        $game->update(['discord_guild' => 'zeno']);
+        $this->actingAs($admin)->get("/mod/games/{$game->id}")->assertSee("isn't in <b>Zeno</b> yet", false)->assertSee('guild_id=222', false);
+    }
 }
