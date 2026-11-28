@@ -2,12 +2,25 @@
 
 @section('title', 'Home')
 
+@use(App\Support\Site)
+
 @section('content')
     @php
         $me = auth()->user();
-        $streams = $game?->streams ?? collect();
+        // Games to show: everything happening now, or else the last game.
+        $shown = $games->isNotEmpty() ? $games : collect($game?->hasTeams() ? [$game] : []);
+        $shown->each(fn ($g) => $g->loadMissing(['teamA.players', 'teamB.players', 'teamA.captain', 'teamB.captain']));
+        $streams = $shown->flatMap->streams->filter->isSupported()->unique('url')->values();
+        // "Streamers live": every game being played right now that has stream links.
+        $liveGames = $games->filter(fn ($g) => $g->streams->contains->isSupported());
         $red = $teams->firstWhere('side', 'red');
         $blue = $teams->firstWhere('side', 'blue');
+        // Intro text from Admin → Site → Home page; {red} / {blue} become the coloured team names.
+        $lede = str_replace(
+            ['{red}', '{blue}'],
+            ['<strong style="color: var(--red)">'.e($red?->name).'</strong>', '<strong style="color: var(--blue)">'.e($blue?->name).'</strong>'],
+            e(Site::get('home.lede'))
+        );
     @endphp
 
     <main class="wrap">
@@ -15,13 +28,10 @@
             <div class="hero-copy">
                 <span class="eyebrow"><span class="dot"></span> {{ $game?->gameTitle?->name ?? 'Counter-Strike 2' }} · Scrim night</span>
                 <h1>
-                    <span class="script">Welcome to</span>
-                    <span class="block">the Scrims</span>
+                    <span class="script">{{ Site::get('home.hero_script') }}</span>
+                    <span class="block">{{ Site::get('home.hero_block') }}</span>
                 </h1>
-                <p class="lede">
-                    <strong style="color: var(--red)">{{ $red?->name }}</strong> vs <strong style="color: var(--blue)">{{ $blue?->name }}</strong>.
-                    Sign up as a player, get drafted onto a team, and play the next match.
-                </p>
+                <p class="lede">{!! $lede !!}</p>
 
                 @auth
                     <div class="registered">
@@ -29,7 +39,8 @@
                         <p>
                             <b>{{ $me->name }}</b>,
                             @if ($me->team)
-                                you're on <b>{{ $me->team->name }}</b>{{ $me->isCaptain() ? ' as captain' : '' }}.
+                                @php($myGame = \App\Support\CurrentGame::gameFor($me->id))
+                                you're on <b>{{ $me->team->name }}</b>{{ $me->isCaptain() ? ' as captain' : '' }}{{ $myGame && $games->count() > 1 ? ' in '.$myGame->title : '' }}.
                                 <a href="{{ route('game') }}" style="color: var(--cyan); font-weight: 700;">Open game page →</a>
                             @else
                                 you're registered. An admin will put you on a team soon.
@@ -38,7 +49,7 @@
                     </div>
                 @else
                     <div class="cta-row">
-                        <a href="{{ route('sso.redirect') }}" class="btn btn-discord">{!! $icons['discord'] !!} Register as a player with Discord</a>
+                        <a href="{{ route('sso.redirect') }}" class="btn btn-discord">{!! $icons['discord'] !!} {{ Site::get('home.cta_label') }}</a>
                     </div>
                     <p class="sso-note">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
@@ -52,22 +63,98 @@
                     @if ($streams->isNotEmpty())
                         <span class="poster-tag"><span class="dot"></span> Live on {{ $streams->map->platformName()->unique()->join(', ', ' & ') }}</span>
                     @endif
-                    <img src="{{ asset('images/ashim-vs-mercy.webp') }}" width="1672" height="941"
-                         alt="Ashim (Terrorist) versus Mercy (Counter Terrorist) — Counter-Strike 2 live stream poster">
+                    <img src="{{ Site::image('home.banner') }}" width="1672" height="941" fetchpriority="high"
+                         alt="{{ Site::get('home.banner_alt') }}">
                 </div>
             </div>
         </div>
     </main>
 
+    @if (Site::bool('home.show_ticker'))
     <div class="ticker" aria-hidden="true">
         <div>
             @for ($i = 0; $i < 2; $i++)
-                <span>{{ $red?->name }} <i>vs</i> {{ $blue?->name }}</span><span>★</span><span>{{ $game?->gameTitle?->name ?? 'Scrim night' }}</span><span>★</span><span>Scrim night</span><span>★</span>@foreach ($streams->map->platformName()->unique() as $p)<span>Live on {{ $p }}</span><span>★</span>@endforeach<span>Register now</span><span>★</span>
+                @forelse ($shown as $g)<span>{{ $g->teamA->name }} <i>vs</i> {{ $g->teamB->name }}</span><span>★</span><span>{{ $g->gameTitle?->name ?? 'Scrim night' }}</span><span>★</span>@empty<span>{{ $game?->gameTitle?->name ?? 'Scrim night' }}</span><span>★</span>@endforelse<span>Scrim night</span><span>★</span>@foreach ($streams->map->platformName()->unique() as $p)<span>Live on {{ $p }}</span><span>★</span>@endforeach<span>Register now</span><span>★</span>
             @endfor
         </div>
     </div>
+    @endif
 
     <div class="wrap">
+        @if ($liveGames->isNotEmpty())
+        <section id="streams" class="streamers">
+            <div class="section-head">
+                <h2><em>Streamers</em> live <span class="live-pill"><span class="dot"></span> {{ $liveGames->sum(fn ($g) => $g->streams->filter->isSupported()->count()) }}</span></h2>
+                <p>Can't play? Watch {{ $liveGames->count() > 1 ? 'the games' : 'it' }} live.</p>
+            </div>
+            <div class="streamer-grid">
+                @foreach ($liveGames as $g)
+                    <article class="streamer-card" style="--ta: {{ $g->teamA->color }}; --tb: {{ $g->teamB->color }}">
+                        <div class="sc-head">
+                            <a class="sc-title" href="{{ route('matches.show', $g) }}">{{ $g->title }}</a>
+                            <span class="form-row">
+                                @include('partials.title-badge', ['t' => $g->gameTitle])
+                                <span class="tag {{ $g->status }}">{{ $g->statusLabel() }}</span>
+                            </span>
+                        </div>
+                        <div class="sc-match">
+                            <b style="color: {{ $g->teamA->color }}">{{ $g->teamA->name }}</b>
+                            <span>vs</span>
+                            <b style="color: {{ $g->teamB->color }}">{{ $g->teamB->name }}</b>
+                        </div>
+                        <ul class="sc-streams">
+                            @foreach ($g->streams->filter->isSupported() as $s)
+                                <li>
+                                    <a href="{{ $s->url }}" target="_blank" rel="noopener" class="sc-stream {{ $s->platform }}">
+                                        <span class="sc-ico" aria-hidden="true">{!! $icons[$s->platform] !!}</span>
+                                        <span class="sc-name">{{ $s->label ?: $s->handle() }}</span>
+                                        <span class="sc-platform">{{ $s->platformName() }}</span>
+                                        <span class="sc-go" aria-hidden="true">↗</span>
+                                    </a>
+                                </li>
+                            @endforeach
+                        </ul>
+                    </article>
+                @endforeach
+            </div>
+        </section>
+        @endif
+
+        @if ($upcoming->isNotEmpty())
+        <section id="signup" class="signups">
+            <div class="section-head">
+                <h2><em>Sign</em> up</h2>
+                <p>Say you're in for an upcoming game — mods build the teams from this list. <a href="{{ route('calendar') }}" style="color:var(--cyan);font-weight:700">Full calendar →</a></p>
+            </div>
+            <div class="signup-grid">
+                @foreach ($upcoming as $g)
+                    <div class="signup-card">
+                        <div class="su-top">
+                            <b class="su-title">{{ $g->title }}</b>
+                            @include('partials.title-badge', ['t' => $g->gameTitle])
+                        </div>
+                        <div class="su-when">
+                            @if ($g->scheduled_at)
+                                🕒 <time datetime="{{ $g->scheduled_at->toIso8601String() }}" data-local-time>{{ $g->scheduled_at->format('D, M j · g:i A') }}</time>
+                            @else
+                                <span class="hint">Start time to be announced</span>
+                            @endif
+                        </div>
+                        <div class="su-match">
+                            @if ($g->hasTeams())
+                                <b style="color: {{ $g->teamA->color }}">{{ $g->teamA->name }}</b> <span>vs</span> <b style="color: {{ $g->teamB->color }}">{{ $g->teamB->name }}</b>
+                            @else
+                                <span class="hint">Teams not picked yet · BO{{ $g->best_of }}</span>
+                            @endif
+                        </div>
+                        @include('partials.signup-button', ['g' => $g, 'mine' => $mySignups])
+                    </div>
+                @endforeach
+            </div>
+        </section>
+        @endif
+
+        @if (Site::bool('home.show_games'))
         <section id="games">
             <div class="section-head">
                 <h2><em>Games</em> we play</h2>
@@ -96,14 +183,21 @@
             </div>
         </section>
 
+        @endif
+
+        @if (Site::bool('home.show_teams') && $shown->isNotEmpty())
         <section id="teams">
             <div class="section-head">
                 <h2><em>The</em> Teams</h2>
-                <p>Rosters update as admins draft registered players.</p>
+                <p>{{ $shown->count() > 1 ? 'Every game has its own two teams.' : 'Rosters update as admins draft registered players.' }}</p>
             </div>
 
+            @foreach ($shown as $g)
+            @if ($shown->count() > 1)
+                <h3 class="rosters-game"><a href="{{ route('matches.show', $g) }}">{{ $g->title }}</a> @include('partials.title-badge', ['t' => $g->gameTitle]) <span class="tag {{ $g->status }}">{{ $g->statusLabel() }}</span></h3>
+            @endif
             <div class="rosters">
-                @foreach ([$red, $blue] as $i => $team)
+                @foreach ([$g->teamA, $g->teamB] as $i => $team)
                     @if ($i === 1)
                         <div class="vs">vs</div>
                     @endif
@@ -117,7 +211,7 @@
                                 <ul>
                                     @foreach ($team->players as $player)
                                         <li>
-                                            {{ $player->name }}
+                                            <a class="player-link" href="{{ route('players.show', $player) }}">{{ $player->name }}</a>
                                             @if ($team->captain_id === $player->id)
                                                 <span class="tag cap">Captain</span>
                                             @endif
@@ -130,45 +224,34 @@
                     @endif
                 @endforeach
             </div>
+            @endforeach
         </section>
 
-        @if ($game)
+        @endif
+
+        @if ($shown->isNotEmpty() && Site::bool('home.show_game'))
             <section id="game">
                 <div class="section-head">
-                    <h2><em>{{ $game->status === 'finished' ? 'Last' : 'Next' }}</em> Game</h2>
-                    <p>BO{{ $game->best_of }} · {{ $game->statusLabel() }}</p>
+                    @if ($games->isNotEmpty())
+                        <h2><em>{{ $games->count() > 1 ? 'Happening' : 'Next' }}</em> {{ $games->count() > 1 ? 'now' : 'Game' }}</h2>
+                        <p>{{ $games->count() }} {{ Str::plural('game', $games->count()) }} {{ $games->contains(fn ($g) => $g->status !== 'setup') ? 'in progress or coming up' : 'coming up' }}.</p>
+                    @else
+                        <h2><em>Last</em> Game</h2>
+                        <p>BO{{ $game->best_of }} · {{ $game->statusLabel() }}</p>
+                    @endif
                 </div>
-                @php($wins = $game->mapWins())
-                <div class="game-card">
-                    <div class="top">
-                        <a class="title title-link" href="{{ route('matches.show', $game) }}">{{ $game->title }}</a>
-                        <span class="form-row">@include('partials.title-badge', ['t' => $game->gameTitle, 'full' => true])<span class="tag {{ $game->status }}">{{ $game->statusLabel() }}</span></span>
-                    </div>
-                    <div class="scoreline">
-                        <span class="t" style="color: {{ $game->teamA->color }}">{{ $game->teamA->name }}</span>
-                        <span class="s">{{ $wins[$game->team_a_id] }} : {{ $wins[$game->team_b_id] }}</span>
-                        <span class="t" style="color: {{ $game->teamB->color }}">{{ $game->teamB->name }}</span>
-                    </div>
-                    @if ($game->playedMaps()->isNotEmpty())
-                        <div class="maps">
-                            @foreach ($game->playedMaps() as $gm)
-                                <span class="tag {{ $gm->action === 'decider' ? 'cap' : 'mod' }}">
-                                    {{ $gm->map->name }}
-                                    @if ($gm->team_a_rounds !== null)
-                                        · {{ $gm->team_a_rounds }}–{{ $gm->team_b_rounds }}
-                                    @endif
-                                </span>
-                            @endforeach
-                        </div>
-                    @endif
-                    @if ($game->winner && ! $game->wonByForfeit())
-                        <p style="text-align:center; font-weight:700;">🏆 {{ $game->winner->name }} wins</p>
-                    @endif
-                    @include('partials.game-meta', ['game' => $game])
+                <div @class(['home-games', 'multi' => $shown->count() > 1])>
+                    @foreach ($shown as $g)
+                        @include('partials.home-game-card', ['game' => $g])
+                    @endforeach
+                </div>
+                <div class="show-all">
+                    <a href="{{ route('matches.index') }}" class="btn btn-ghost">Show all games →</a>
                 </div>
             </section>
         @endif
 
+        @if (Site::bool('home.show_leaderboard'))
         <section id="leaderboard">
             <div class="section-head">
                 <h2><em>The</em> Leaderboard</h2>
@@ -194,6 +277,9 @@
             </div>
         </section>
 
+        @endif
+
+        @if (Site::bool('home.show_how'))
         <section id="how">
             <div class="section-head">
                 <h2><em>How</em> to get in</h2>
@@ -201,42 +287,27 @@
             </div>
             <div class="steps">
                 <div class="step">
-                    <h3>Register with Discord</h3>
-                    <p>Sign in through snYpe Auth with your Discord account. That makes you a registered player.</p>
+                    <h3>{{ Site::get('home.step1_title') }}</h3>
+                    <p>{{ Site::get('home.step1_text') }}</p>
                 </div>
                 <div class="step">
-                    <h3>Get drafted</h3>
-                    <p>An admin puts you on Team Red or Team Blue, and a captain is picked for each side.</p>
+                    <h3>{{ Site::get('home.step2_title') }}</h3>
+                    <p>{{ Site::get('home.step2_text') }}</p>
                 </div>
                 <div class="step">
-                    <h3>Veto &amp; play</h3>
-                    <p>Captains ban and pick maps on the game page, then everyone joins the server.</p>
+                    <h3>{{ Site::get('home.step3_title') }}</h3>
+                    <p>{{ Site::get('home.step3_text') }}</p>
                 </div>
             </div>
         </section>
 
-        @if ($streams->isNotEmpty())
-            <section>
-                <div class="live">
-                    <div>
-                        <h3>Can't play? Watch it live.</h3>
-                        <p>Streaming on
-                            @foreach ($streams as $s)
-                                <a href="{{ $s->url }}" target="_blank" rel="noopener" class="stream-link {{ $s->platform }}">{{ $s->label ?: $s->shortUrl() }}</a>{{ $loop->remaining > 1 ? ',' : ($loop->remaining === 1 ? ' and' : '') }}
-                            @endforeach
-                        </p>
-                    </div>
-                    <div class="live-actions">
-                        @foreach ($streams as $s)
-                            @include('partials.stream-button', ['s' => $s])
-                        @endforeach
-                    </div>
-                </div>
-            </section>
         @endif
+
+
     </div>
 
-@include('partials.poll', ['gameId' => $game?->id, 'stamp' => $game?->stamp()])
+@include('partials.local-time-script')
+@include('partials.poll', ['all' => $stamp])
 
 @push('scripts')
 <script>

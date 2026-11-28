@@ -47,6 +47,12 @@ return [
         ], fn ($g) => filled($g['id'])),
         // Category the bot creates the team voice channels under.
         'category' => env('DISCORD_CATEGORY_NAME', 'Scrims'),
+        // Webhooks for announcements (scheduled / check-in open / result). Per server, with a fallback. Optional.
+        'webhooks' => [
+            'snypetv' => env('DISCORD_WEBHOOK_SNYPETV'),
+            'zeno' => env('DISCORD_WEBHOOK_ZENO'),
+            'default' => env('DISCORD_ANNOUNCE_WEBHOOK'),
+        ],
     ],
 
     'brass' => [

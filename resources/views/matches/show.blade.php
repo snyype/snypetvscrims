@@ -1,6 +1,11 @@
 @extends('layouts.app')
 
 @section('title', $game->title)
+@section('og_title', $game->teamA->name.' vs '.$game->teamB->name.' — '.$game->title)
+@section('description', \App\Support\MatchCard::summary($game).'. '.\App\Support\Site::get('layout.brand_name').'.')
+@section('og_image', route('matches.card', ['game' => $game, 'v' => \App\Support\MatchCard::version($game)]))
+@section('og_image_alt', \App\Support\MatchCard::summary($game))
+@section('theme_color', $game->teamA->color)
 
 @section('content')
 <div class="wrap page">
@@ -8,6 +13,7 @@
         <h1><span class="script">Match #{{ $game->id }}</span><span @class(['block', 'long' => mb_strlen($game->title) > 22]) title="{{ $game->title }}">{{ $game->title }}</span></h1>
         <div class="form-row">
             @include('partials.title-badge', ['t' => $game->gameTitle, 'full' => true])
+            @include('partials.share-button', ['game' => $game])
             <span class="tag">BO{{ $game->best_of }}</span>
             <span class="tag {{ $game->status }}">{{ $game->statusLabel() }}</span>
             @if ($game->gameTitle)
@@ -97,7 +103,11 @@
                                     @foreach ($rows as $s)
                                         <tr @class(['me' => auth()->id() === $s->user_id])>
                                             <td>
-                                                <span class="clip-name" title="{{ $s->user?->name }}">{{ $s->user?->name ?? 'Deleted player' }}</span>
+                                                @if ($s->user)
+                                                    <a class="clip-name player-link" href="{{ route('players.show', $s->user) }}" title="{{ $s->user->name }}">{{ $s->user->name }}</a>
+                                                @else
+                                                    <span class="clip-name">Deleted player</span>
+                                                @endif
                                                 @if ($s->is_mvp) <span class="tag cap">MVP</span> @endif
                                             </td>
                                             <td class="num">{{ $s->kills }}</td>
@@ -116,6 +126,35 @@
         </div>
         @if ($game->status !== 'finished')
             <p class="hint">Points are added once the game finishes.</p>
+        @endif
+
+        @php($timeline = $game->timeline())
+        @if (count($timeline) > 1)
+            <section class="panel" id="timeline">
+                <h2>🕑 Timeline</h2>
+                <ol class="timeline">
+                    @foreach ($timeline as $ev)
+                        <li class="tl-{{ $ev['kind'] }}">
+                            <span class="tl-dot" aria-hidden="true">{{ $ev['icon'] }}</span>
+                            <span class="tl-text">{{ $ev['text'] }}</span>
+                            <time datetime="{{ $ev['at']->toIso8601String() }}" title="{{ $ev['at']->format('D, M j Y · g:i:s A') }}">{{ $ev['at']->format('M j · g:i A') }}</time>
+                        </li>
+                    @endforeach
+                </ol>
+            </section>
+        @endif
+
+        @if ($game->status !== 'finished')
+            <div class="panel">
+                <h2>Coming?</h2>
+                @include('partials.signup-button', ['g' => $game, 'mine' => auth()->check() ? \Illuminate\Support\Facades\DB::table('game_signups')->where('user_id', auth()->id())->pluck('game_id')->map(fn ($id) => (int) $id)->all() : []])
+                @if ($game->scheduled_at)
+                    <p style="margin-top:10px">
+                        <a href="{{ \App\Http\Controllers\CalendarController::googleUrl($game) }}" target="_blank" rel="noopener" class="btn btn-ghost btn-xs">+ Google Calendar</a>
+                        <a href="{{ route('calendar.game', $game) }}" class="btn btn-ghost btn-xs" download>.ics</a>
+                    </p>
+                @endif
+            </div>
         @endif
     </div>
 </div>

@@ -41,10 +41,11 @@ class GameController extends Controller
 
     private function liveData(Request $request): array
     {
-        $game = Game::current();
+        // The game this player is in (several can run at once); staff without a team see the featured one.
+        $game = \App\Support\CurrentGame::gameFor($request->user()->id) ?? Game::current();
         $game?->load(['gameTitle', 'streams', 'forfeitTeam', 'teamA.players', 'teamB.players', 'tossWinner', 'vetoStarter', 'winner', 'vetoes.map', 'vetoes.team', 'stats.user']);
 
-        $user = $request->user()->load('team');
+        $user = $request->user();
         $step = $game?->nextStep();
 
         return [
@@ -74,6 +75,75 @@ class GameController extends Controller
         return back();
     }
 
+    /** Captain presses "We're ready" during check-in: marks their team as joined. */
+    public function ready(Request $request, Game $game): RedirectResponse
+    {
+        $user = $request->user();
+        $team = collect([$game->teamA, $game->teamB])->first(fn ($t) => $t && $t->hasPlayer($user->id));
+
+        if (! $team) {
+            return back()->with('error', 'You are not on a team in this game.');
+        }
+        // The captain checks the team in; a team without a captain can be checked in by any of its players.
+        if ($team->captain_id && $team->captain_id !== $user->id) {
+            return back()->with('error', 'Only your captain can check the team in.');
+        }
+
+        $game->resolveCheckin(); // time may already be up
+        if (! $game->checkinOpen()) {
+            return back()->with('error', 'Check-in is closed.');
+        }
+        if ($game->hasJoined($team->id)) {
+            return back()->with('status', "{$team->name} is already checked in.");
+        }
+
+        $game->markJoined($team->id, true);
+        \App\Support\Activity::log('checkin', "{$user->name} checked {$team->name} in (We're ready).", $game);
+
+        if (! $game->checkin_resolved_at) {
+            return back()->with('status', "{$team->name} is checked in. Waiting for the other team…");
+        }
+
+        [$message, $error] = AdminController::checkinComplete($game);
+        $response = back()->with('status', $message);
+
+        return $error ? $response->with('error', $error) : $response;
+    }
+
+    /** "I'm in" / "Leave" for an upcoming game: mods draft from the sign-up list first. */
+    public function signup(Request $request, Game $game): RedirectResponse
+    {
+        $user = $request->user();
+
+        if ($game->status === 'finished') {
+            return back()->with('error', 'This game is already finished.');
+        }
+
+        $signedUp = $game->signups()->whereKey($user->id)->exists();
+
+        if ($request->boolean('leave')) {
+            if ($signedUp) {
+                $game->signups()->detach($user->id);
+                \App\Support\Activity::log('signup', "{$user->name} left the sign-up list.", $game);
+            }
+
+            return back()->with('status', "You're off the list for {$game->title}.");
+        }
+
+        if ($user->isSuspended()) {
+            return back()->with('error', "You're suspended until {$user->suspended_until->format('M j')}".($user->suspension_reason ? " ({$user->suspension_reason})" : '').'.');
+        }
+        if ($signedUp) {
+            return back()->with('status', "You're already signed up for {$game->title}.");
+        }
+
+        $game->signups()->attach($user->id);
+        $game->touch();
+        \App\Support\Activity::log('signup', "{$user->name} signed up.", $game);
+
+        return back()->with('status', "You're signed up for {$game->title}! A mod will put you on a team.");
+    }
+
     /** Captains can rename their own team. */
     public function renameTeam(Request $request): RedirectResponse
     {
@@ -85,11 +155,11 @@ class GameController extends Controller
 
         $team = $user->team;
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:40', Rule::unique('teams', 'name')->ignore($team->id)],
+            'name' => ['required', 'string', 'max:40', ModController::uniqueTeamName($team)],
         ]);
 
         $team->update(['name' => trim($data['name'])]);
-        Game::current()?->touch(); // nudges open pages to refresh
+        $team->game?->touch() ?? Game::current()?->touch(); // nudges open pages to refresh
 
         return back()->with('status', "Your team is now called {$team->name}.");
     }

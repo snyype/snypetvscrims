@@ -28,5 +28,6 @@
                 </div>
             @endforeach
         </div>
+        @include('partials.contact-dev')
     @endif
 @endif

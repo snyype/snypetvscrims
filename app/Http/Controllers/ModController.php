@@ -4,15 +4,19 @@ namespace App\Http\Controllers;
 
 use App\Models\Game;
 use App\Models\GameBackup;
+use App\Models\GameStream;
 use App\Models\GameTitle;
 use App\Models\Map;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Announcer;
 use App\Services\Discord;
+use App\Support\Activity;
 use App\Support\Leaderboard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -25,7 +29,6 @@ class ModController extends Controller
     {
         return view('mod.index', [
             'games' => Game::with(['gameTitle', 'teamA', 'teamB', 'winner'])->latest('id')->get(),
-            'teams' => Team::with(['players', 'captain'])->get(),
             'titles' => GameTitle::withCount(['maps', 'games'])->orderByDesc('is_default')->orderBy('name')->get(),
             'discordGuilds' => Discord::guilds(),
         ]);
@@ -41,14 +44,12 @@ class ModController extends Controller
             'discord_guild' => ['nullable', Rule::in(array_keys(Discord::guilds()))],
         ]);
 
-        $teams = Team::orderBy('id')->take(2)->pluck('id');
-        if ($teams->count() < 2) {
-            return back()->with('error', 'Two teams are needed to create a game.');
-        }
+        // Teams come next: they are created on the game page, then players are dragged in.
+        $game = Game::create($data);
+        Activity::log('game', "Created game “{$game->title}”.", $game);
 
-        $game = Game::create($data + ['team_a_id' => $teams[0], 'team_b_id' => $teams[1]]);
-
-        return redirect()->route('mod.games.show', $game)->with('status', 'Game created. Run the toss next.');
+        return redirect()->route('mod.games.show', $game)->withFragment('teams')
+            ->with('status', 'Game created. Now create its two teams and drag players into them.');
     }
 
     public function show(Game $game): View
@@ -64,7 +65,244 @@ class ModController extends Controller
             'discordGuilds' => Discord::guilds(),
             'discordReady' => Discord::configured(),
             'stats' => $game->stats->keyBy('user_id'),
+            'roster' => $this->rosterData($game),
+            'copySource' => $game->hasTeams() ? null : Game::withTeams()->whereKeyNot($game->id)->with(['teamA', 'teamB'])->latest('id')->first(),
         ]);
+    }
+
+    /** Everyone who can play, and which side of this game they're on: ['users' => Collection, 'side' => [user_id => 'a'|'b']]. */
+    private function rosterData(Game $game): array
+    {
+        $side = [];
+        if ($game->hasTeams()) {
+            foreach (DB::table('team_user')->whereIn('team_id', [$game->team_a_id, $game->team_b_id])->get() as $m) {
+                $side[$m->user_id] = (int) $m->team_id === $game->team_a_id ? 'a' : 'b';
+            }
+        }
+
+        $users = User::orderBy('name')->get(['id', 'name', 'avatar', 'is_admin', 'is_moderator', 'suspended_until']);
+        $signedUp = DB::table('game_signups')->where('game_id', $game->id)->pluck('user_id')->flip()->all();
+
+        // Scrim Rating for this game's title, for auto-balance (0 = no ranked games yet).
+        $ratings = [];
+        if ($game->gameTitle) {
+            foreach (Leaderboard::forTitle($game->gameTitle) as $row) {
+                $ratings[$row->user->id] = $row->rating;
+            }
+        }
+
+        // Signed-up players first in the "Available" column, then everyone else.
+        $users = $users->sortBy(fn ($u) => [isset($signedUp[$u->id]) ? 0 : 1, mb_strtolower($u->name)])->values();
+
+        return [
+            'users' => $users,
+            'side' => $side,
+            // Already on a team in another unfinished game: shown but can't be added here.
+            'busy' => $game->status === 'finished' ? [] : Game::busyElsewhere($users->pluck('id'), except: $game),
+            'suspended' => $users->filter->isSuspended()->keyBy('id')->all(),
+            'signedUp' => $signedUp,
+            'ratings' => $ratings,
+        ];
+    }
+
+    /* ---------- Teams for this game: create both, then drag players in ---------- */
+
+    public function createTeams(Request $request, Game $game): RedirectResponse
+    {
+        if ($game->hasTeams()) {
+            return back()->with('error', 'This game already has its teams.');
+        }
+
+        // Start from another game's teams (names, colours, captains and players).
+        if ($request->filled('copy_from')) {
+            $source = Game::withTeams()->with(['teamA.players', 'teamB.players'])->findOrFail($request->integer('copy_from'));
+            // Players still in another unfinished game (including the source, if it's still running) stay out.
+            $busy = Game::busyElsewhere($source->teamA->players->merge($source->teamB->players)->pluck('id'), except: $game);
+            DB::transaction(function () use ($game, $source, $busy) {
+                $ids = [];
+                foreach (['a' => $source->teamA, 'b' => $source->teamB] as $key => $from) {
+                    $players = $from->players->reject(fn ($p) => isset($busy[$p->id]));
+                    $team = $this->makeTeam($game, $key, $from->name, $from->color);
+                    $team->players()->sync($players->pluck('id'));
+                    $team->update(['captain_id' => $players->contains('id', $from->captain_id) ? $from->captain_id : null]);
+                    $ids[$key] = $team->id;
+                }
+                $game->update(['team_a_id' => $ids['a'], 'team_b_id' => $ids['b']]);
+            });
+            Announcer::scheduled($game->fresh());
+
+            $skipped = $busy ? ' '.count($busy).' '.Str::plural('player', count($busy)).' left out because they are still playing another game.' : '';
+            Activity::log('teams', "Copied teams from “{$source->title}”.", $game);
+
+            return redirect()->route('mod.games.show', $game)->withFragment('teams')
+                ->with('status', "Teams copied from {$source->title}. Drag players to change them.{$skipped}");
+        }
+
+        $data = $request->validate([
+            'team_a_name' => ['required', 'string', 'max:40'],
+            'team_b_name' => ['required', 'string', 'max:40', 'different:team_a_name'],
+            'team_a_color' => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'team_b_color' => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
+        ], ['team_b_name.different' => 'The two teams need different names.']);
+
+        DB::transaction(function () use ($game, $data) {
+            $a = $this->makeTeam($game, 'a', trim($data['team_a_name']), $data['team_a_color'] ?? null);
+            $b = $this->makeTeam($game, 'b', trim($data['team_b_name']), $data['team_b_color'] ?? null);
+            $game->update(['team_a_id' => $a->id, 'team_b_id' => $b->id]);
+        });
+        Announcer::scheduled($game->fresh()); // announced once the matchup is known (no-op without a start time)
+        Activity::log('teams', "Created teams {$data['team_a_name']} vs {$data['team_b_name']}.", $game);
+
+        return redirect()->route('mod.games.show', $game)->withFragment('teams')
+            ->with('status', 'Teams created. Drag players into them, then save.');
+    }
+
+    private function makeTeam(Game $game, string $key, string $name, ?string $color): Team
+    {
+        $side = $key === 'a' ? 'red' : 'blue';
+
+        return Team::create([
+            'game_id' => $game->id,
+            'name' => $name,
+            'slug' => "g{$game->id}-{$side}-".Str::lower(Str::random(6)),
+            'side' => $side,
+            'color' => $color ?: Team::SIDES[$side],
+        ]);
+    }
+
+    /** Save the drag-and-drop board: roster[user_id] = a | b | '' (not playing). */
+    public function saveRoster(Request $request, Game $game): RedirectResponse
+    {
+        abort_unless($game->hasTeams(), 422, 'Create the two teams first.');
+        if ($game->status === 'finished') {
+            return back()->with('error', 'This game is finished, so its teams are locked.');
+        }
+
+        $data = $request->validate([
+            'roster' => ['present', 'array'],
+            'roster.*' => ['nullable', Rule::in(['a', 'b', ''])],
+        ]);
+
+        $roster = collect($data['roster'])->filter();
+        $known = User::whereIn('id', $roster->keys())->pluck('id');
+        $a = $roster->filter(fn ($s, $id) => $s === 'a' && $known->contains((int) $id))->keys()->map(fn ($id) => (int) $id)->values();
+        $b = $roster->filter(fn ($s, $id) => $s === 'b' && $known->contains((int) $id))->keys()->map(fn ($id) => (int) $id)->values();
+
+        // A player plays one game at a time: nobody who is on a team in another unfinished game.
+        if ($busy = Game::busyElsewhere($a->merge($b), except: $game)) {
+            $names = User::whereIn('id', array_keys($busy))->orderBy('name')->get()
+                ->map(fn ($u) => "{$u->name} ({$busy[$u->id]->title})")->join(', ');
+
+            return redirect()->route('mod.games.show', $game)->withFragment('teams')
+                ->with('error', "Nothing saved: already playing in another game — {$names}. Take them off that game first, or wait until it's finished.");
+        }
+
+        if ($suspended = User::whereIn('id', $a->merge($b))->get()->filter->isSuspended()) {
+            if ($suspended->isNotEmpty()) {
+                return redirect()->route('mod.games.show', $game)->withFragment('teams')
+                    ->with('error', 'Nothing saved: suspended — '.$suspended->map(fn ($u) => "{$u->name} (until {$u->suspended_until->format('M j')})")->join(', ').'.');
+            }
+        }
+
+        $before = $this->rosterSnapshot($game);
+        $added = ['a' => $a->diff($before['a']), 'b' => $b->diff($before['b'])];
+
+        DB::transaction(function () use ($game, $a, $b, $before) {
+            $game->update(['roster_undo' => $before + ['saved_at' => now()->toIso8601String()]]);
+            $game->teamA->players()->sync($a);
+            $game->teamB->players()->sync($b);
+            // A captain who was moved off their team stops being captain.
+            foreach ([[$game->teamA, $a], [$game->teamB, $b]] as [$team, $ids]) {
+                if ($team->captain_id && ! $ids->contains($team->captain_id)) {
+                    $team->update(['captain_id' => null]);
+                }
+            }
+            $game->touch(); // open pages refresh
+        });
+        \App\Support\CurrentGame::flush();
+        Activity::log('roster', "Saved teams: {$game->teamA->name} {$a->count()} · {$game->teamB->name} {$b->count()}.", $game);
+
+        // DM newly placed players on Discord (after the page is sent, so saving stays fast).
+        if ($added['a']->isNotEmpty() || $added['b']->isNotEmpty()) {
+            $gameId = $game->id;
+            \Illuminate\Support\defer(function () use ($gameId, $added) {
+                $game = Game::with(['teamA', 'teamB'])->find($gameId);
+                if (! $game) {
+                    return;
+                }
+                Discord::notifyTeamPlacement($game, $game->teamA, User::whereIn('id', $added['a'])->get());
+                Discord::notifyTeamPlacement($game, $game->teamB, User::whereIn('id', $added['b'])->get());
+            });
+        }
+
+        return redirect()->route('mod.games.show', $game)->withFragment('teams')
+            ->with('status', "Teams saved: {$game->teamA->name} {$a->count()} · {$game->teamB->name} {$b->count()}.");
+    }
+
+    /** Who is on each side right now, plus captains (for undo). */
+    private function rosterSnapshot(Game $game): array
+    {
+        $game->loadMissing(['teamA', 'teamB']);
+
+        return [
+            'a' => $game->teamA->players()->pluck('users.id')->map(fn ($id) => (int) $id)->values(),
+            'b' => $game->teamB->players()->pluck('users.id')->map(fn ($id) => (int) $id)->values(),
+            'captain_a' => $game->teamA->captain_id,
+            'captain_b' => $game->teamB->captain_id,
+        ];
+    }
+
+    /** Put the teams back the way they were before the last "Save teams". */
+    public function undoRoster(Game $game): RedirectResponse
+    {
+        $undo = $game->roster_undo;
+        if (! $game->hasTeams() || ! $undo) {
+            return back()->with('error', 'Nothing to undo.');
+        }
+        if ($game->status === 'finished') {
+            return back()->with('error', 'This game is finished, so its teams are locked.');
+        }
+
+        $ids = collect($undo['a'] ?? [])->merge($undo['b'] ?? []);
+        if ($busy = Game::busyElsewhere($ids, except: $game)) {
+            return back()->with('error', 'Can\'t undo: '.User::whereIn('id', array_keys($busy))->pluck('name')->join(', ').' joined another game since.');
+        }
+
+        DB::transaction(function () use ($game, $undo) {
+            $game->teamA->players()->sync($undo['a'] ?? []);
+            $game->teamB->players()->sync($undo['b'] ?? []);
+            $game->teamA->update(['captain_id' => in_array($undo['captain_a'] ?? null, $undo['a'] ?? [], true) ? $undo['captain_a'] : null]);
+            $game->teamB->update(['captain_id' => in_array($undo['captain_b'] ?? null, $undo['b'] ?? [], true) ? $undo['captain_b'] : null]);
+            $game->update(['roster_undo' => null]);
+        });
+        \App\Support\CurrentGame::flush();
+        Activity::log('roster', 'Undid the last team save.', $game);
+
+        return redirect()->route('mod.games.show', $game)->withFragment('teams')->with('status', 'Teams put back the way they were before the last save.');
+    }
+
+    /** Same title, game, format and Discord server as this one; new date, new teams (copied, minus busy players). */
+    public function copyGame(Game $game): RedirectResponse
+    {
+        $copy = Game::create([
+            'title' => self::nextTitle($game->title),
+            'game_title_id' => $game->game_title_id,
+            'best_of' => $game->best_of,
+            'discord_guild' => $game->discord_guild,
+        ]);
+        Activity::log('game', "Copied “{$game->title}” as “{$copy->title}”.", $copy);
+
+        if ($game->hasTeams()) {
+            return $this->createTeams(new Request(['copy_from' => $game->id]), $copy);
+        }
+
+        return redirect()->route('mod.games.show', $copy)->withFragment('teams')->with('status', "Copied as “{$copy->title}”.");
+    }
+
+    /** "Scrim night #3" -> "Scrim night #4"; otherwise " (copy)". */
+    public static function nextTitle(string $title): string
+    {
+        return preg_match('/^(.*?#)(\d+)$/', $title, $m) ? $m[1].((int) $m[2] + 1) : Str::limit($title, 92, '').' (copy)';
     }
 
     /** Set or clear when the game starts (app timezone). */
@@ -72,10 +310,56 @@ class ModController extends Controller
     {
         $data = $request->validate(['scheduled_at' => ['nullable', 'date']]);
         $game->update(['scheduled_at' => $request->boolean('clear') ? null : ($data['scheduled_at'] ?? null)]);
+        if ($game->wasChanged('scheduled_at') && $game->scheduled_at && $game->status !== 'finished') {
+            Announcer::scheduled($game);
+        }
 
         return back()->with('status', $game->scheduled_at
             ? 'Start time set to '.$game->scheduled_at->format('D, M j · g:i A').'.'
             : 'Start time cleared.');
+    }
+
+    /* ---------- Where a hosted game is streamed (mods and admins) ---------- */
+
+    public function storeStream(Request $request, Game $game): RedirectResponse
+    {
+        $data = $request->validate([
+            'url' => ['required', 'url:http,https', 'max:500', function (string $attribute, mixed $value, \Closure $fail) {
+                $host = preg_replace('/^(www\.|m\.)/', '', strtolower((string) parse_url(trim((string) $value), PHP_URL_HOST)));
+                if (str_ends_with($host, 'tiktok.com') && ! GameStream::detectPlatform((string) $value)) {
+                    $fail('TikTok links must be a LIVE link like https://www.tiktok.com/@username/live.');
+                } elseif (! GameStream::detectPlatform((string) $value)) {
+                    $fail('Only YouTube, Kick, TikTok and Twitch links are allowed — paste the channel or video link.');
+                }
+            }],
+            'label' => ['nullable', 'string', 'max:60'],
+        ]);
+
+        $data['url'] = GameStream::normalize($data['url']);
+        if ($game->streams()->where('url', $data['url'])->exists()) {
+            return back()->with('error', 'That stream link is already added.');
+        }
+        if ($game->streams()->count() >= 8) {
+            return back()->with('error', 'A game can have at most 8 stream links.');
+        }
+
+        $stream = $game->streams()->create([
+            'url' => $data['url'],
+            'label' => $data['label'] ?? null,
+            'platform' => GameStream::detectPlatform($data['url']),
+        ]);
+
+        Activity::log('stream', "Added {$stream->platformName()} stream {$stream->url}.", $game);
+
+        return back()->with('status', "Added {$stream->platformName()} stream.");
+    }
+
+    public function destroyStream(GameStream $stream): RedirectResponse
+    {
+        $stream->delete();
+        Activity::log('stream', "Removed stream {$stream->url}.", $stream->game);
+
+        return back()->with('status', 'Stream link removed.');
     }
 
     /* ---------- Discord: which server + move players into team voice channels ---------- */
@@ -125,6 +409,7 @@ class ModController extends Controller
     public function restart(Request $request, Game $game): RedirectResponse
     {
         $game->restartFromStart($request->user());
+        Activity::log('backup', 'Restarted the game from the start (backup saved).', $game);
 
         return back()->with('status', 'Game restarted from the start. A backup was saved — restore it below if needed.');
     }
@@ -132,6 +417,7 @@ class ModController extends Controller
     public function restoreBackup(Request $request, Game $game, GameBackup $backup): RedirectResponse
     {
         $game->restoreBackup($backup, $request->user());
+        Activity::log('backup', 'Restored the backup from '.$backup->created_at->format('M j, g:i A').'.', $game);
 
         return redirect()->route('mod.games.show', $game)
             ->with('status', 'Restored the backup from '.$backup->created_at->format('M j, g:i A').'. The previous state was backed up too.');
@@ -139,7 +425,13 @@ class ModController extends Controller
 
     public function destroyGame(Game $game): RedirectResponse
     {
-        $game->delete();
+        DB::transaction(function () use ($game) {
+            // Its own teams go with it (the original shared teams are kept).
+            $teamIds = $game->teams()->pluck('id');
+            Activity::log('game', "Deleted game “{$game->title}”.");
+            $game->delete();
+            Team::whereIn('id', $teamIds)->delete();
+        });
 
         return redirect()->route('mod.index')->with('status', 'Game deleted.');
     }
@@ -151,6 +443,7 @@ class ModController extends Controller
 
         $winner = random_int(0, 1) ? $game->team_a_id : $game->team_b_id;
         $game->update(['toss_winner_id' => $winner, 'veto_starter_id' => $winner]);
+        Activity::log('veto', ($winner === $game->team_a_id ? $game->teamA->name : $game->teamB->name).' won the toss.', $game);
 
         return back()->with('status', $game->tossWinner->name.' won the toss!');
     }
@@ -181,6 +474,7 @@ class ModController extends Controller
 
         $game->vetoes()->delete();
         $game->update(['status' => 'veto', 'map_pool_size' => $pool]);
+        Activity::log('veto', 'Opened the map veto.', $game);
 
         return back()->with('status', 'Map veto is open. Captains can ban/pick on /game.');
     }
@@ -239,6 +533,7 @@ class ModController extends Controller
         $game->vetoes()->delete();
         $game->vetoes()->create(['map_id' => $map->id, 'action' => 'decider', 'position' => 1]);
         $game->update(['status' => 'live', 'map_pool_size' => null]);
+        Activity::log('veto', "Set the map to {$map->name} (skipped the veto).", $game);
 
         return back()->with('status', "Map set to {$map->name}. Game is live.");
     }
@@ -248,6 +543,7 @@ class ModController extends Controller
         abort_if($game->status === 'finished', 422);
         $game->vetoes()->delete();
         $game->update(['status' => 'setup', 'map_pool_size' => null]);
+        Activity::log('veto', 'Reset the veto.', $game);
 
         return back()->with('status', 'Veto reset.');
     }
@@ -269,7 +565,7 @@ class ModController extends Controller
                 ->update(['team_a_rounds' => $r['a'] ?? null, 'team_b_rounds' => $r['b'] ?? null]);
         }
 
-        $players = User::whereIn('team_id', [$game->team_a_id, $game->team_b_id])->pluck('team_id', 'id');
+        $players = DB::table('team_user')->whereIn('team_id', [$game->team_a_id, $game->team_b_id])->pluck('team_id', 'user_id');
         foreach ($data['stats'] ?? [] as $userId => $s) {
             if (! $players->has($userId)) {
                 continue;
@@ -284,6 +580,8 @@ class ModController extends Controller
 
         $game->touch();
         Leaderboard::scoreGame($game); // re-score if the game is already finished
+        $wins = $game->fresh(['vetoes'])->mapWins();
+        Activity::log('score', "Saved scores ({$wins[$game->team_a_id]}–{$wins[$game->team_b_id]} in maps).", $game);
 
         return back()->with('status', $game->status === 'finished' ? 'Scores saved — leaderboard updated.' : 'Scores saved.');
     }
@@ -295,12 +593,19 @@ class ModController extends Controller
         $game->update(empty($data['winner_id'])
             ? ['winner_id' => null, 'forfeit_team_id' => null, 'status' => $game->vetoes()->exists() ? 'live' : 'setup', 'finished_at' => null]
             : ['winner_id' => $data['winner_id'], 'forfeit_team_id' => null, 'status' => 'finished', 'finished_at' => now()]);
+        $newWinner = $game->status === 'finished' && $game->wasChanged('winner_id');
 
         // Game over -> score every player for the leaderboard (or clear scores if the winner was removed).
         Leaderboard::scoreGame($game);
 
         // ...and send everyone back from the Discord team channels, then delete those channels.
         $discord = $game->status === 'finished' ? Discord::afterGameFinished($game) : null;
+
+        // Post the result once per (new) winner, not on every re-save.
+        if ($newWinner) {
+            Announcer::finished($game);
+        }
+        Activity::log('winner', $game->winner ? "Declared {$game->winner->name} the winner." : 'Cleared the winner.', $game);
 
         return back()->with('status', ($game->winner ? $game->winner->name.' wins! Leaderboard updated.' : 'Winner cleared.')
             .($discord ? " Discord: {$discord}." : ''));
@@ -310,13 +615,31 @@ class ModController extends Controller
     public function updateTeam(Request $request, Team $team): RedirectResponse
     {
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:40', Rule::unique('teams', 'name')->ignore($team->id)],
-            'captain_id' => ['nullable', Rule::exists('users', 'id')->where('team_id', $team->id)],
-        ]);
+            'name' => ['required', 'string', 'max:40', self::uniqueTeamName($team)],
+            'captain_id' => ['nullable', Rule::exists('team_user', 'user_id')->where('team_id', $team->id)],
+            'color' => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
+        ], ['captain_id.exists' => 'The captain must be on the team.']);
 
-        $team->update(['name' => trim($data['name']), 'captain_id' => $data['captain_id'] ?? null]);
+        $team->update(array_filter(['name' => trim($data['name']), 'color' => $data['color'] ?? null])
+            + ['captain_id' => $data['captain_id'] ?? null]);
+        $team->game?->touch();
+        Activity::log('teams', "Saved team {$team->name}".($team->captain ? " (captain {$team->captain->name})" : '').'.', $team->game);
 
         return back()->with('status', "{$team->sideLabel()} saved: {$team->name}".($team->captain ? ", captain {$team->captain->name}." : ', no captain.'));
+    }
+
+    /** Two teams in the same game can't share a name (teams in different games can). */
+    public static function uniqueTeamName(Team $team): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail) use ($team) {
+            $clash = Team::whereKeyNot($team->id)
+                ->where(fn ($q) => $team->game_id ? $q->where('game_id', $team->game_id) : $q->whereNull('game_id'))
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower(trim((string) $value))])
+                ->exists();
+            if ($clash) {
+                $fail('The other team in this game already has that name.');
+            }
+        };
     }
 
     /* ---------- Game titles (CS2, Valorant, Dota 2, …) ---------- */

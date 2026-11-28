@@ -8,7 +8,10 @@ use App\Models\GameTitle;
 use App\Models\Map;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Announcer;
 use App\Services\Discord;
+use App\Support\Activity;
+use App\Support\CurrentGame;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,13 +21,143 @@ use Illuminate\View\View;
 
 class AdminController extends Controller
 {
+    /* ---------- Admin pages (one per area, see layouts/admin) ---------- */
+
+    /** Dashboard: numbers at a glance, the next game's teams and who is not in it yet. */
     public function index(): View
     {
-        return view('admin.index', [
+        return view('admin.overview', [
+            'counts' => [
+                'users' => User::count(),
+                'drafted' => count(array_filter(User::pluck('id')->all(), fn ($id) => CurrentGame::teamFor($id))),
+                'staff' => User::where('is_moderator', true)->orWhere('is_admin', true)->count(),
+                'played' => Game::where('status', 'finished')->count(),
+                'upcoming' => Game::where('status', '!=', 'finished')->count(),
+            ],
+            'game' => CurrentGame::game(),
+            'teams' => collect(CurrentGame::teams())->each->loadCount('players')->each->load('captain'),
+            'undrafted' => User::latest('id')->get()->reject(fn (User $u) => CurrentGame::teamFor($u->id))->take(6),
+            'needsTeams' => Game::whereNull('team_a_id')->where('status', '!=', 'finished')->latest('id')->get(),
+            'recentGames' => Game::with(['gameTitle', 'winner'])->latest('id')->take(5)->get(),
+        ]);
+    }
+
+    public function users(): View
+    {
+        return view('admin.users', [
             'users' => $this->usersQuery()->get(),
-            'backups' => \App\Models\GameBackup::with(['game', 'author'])->latest('id')->take(20)->get(),
-            'teams' => Team::withCount('players')->with('captain')->get(),
-            'titles' => GameTitle::with(['maps' => fn ($q) => $q->orderByDesc('is_active')->orderBy('name')])->orderByDesc('is_default')->orderBy('name')->get(),
+            'suspended' => User::where('suspended_until', '>', now())->orderBy('suspended_until')->get(),
+        ]);
+    }
+
+    /** Suspend a player: they can't sign up or be put on a team until the date. Taken off unfinished games' teams. */
+    public function suspend(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'user_id' => ['required', Rule::exists('users', 'id')],
+            'days' => ['required', 'integer', 'min:1', 'max:365'],
+            'reason' => ['nullable', 'string', 'max:200'],
+        ]);
+        $user = User::findOrFail($data['user_id']);
+
+        if ($user->is_admin) {
+            return back()->with('error', 'Admins can\'t be suspended.');
+        }
+        if ($user->is($request->user())) {
+            return back()->with('error', 'You can\'t suspend yourself.');
+        }
+
+        $user->update(['suspended_until' => now()->addDays((int) $data['days']), 'suspension_reason' => $data['reason'] ?: null]);
+
+        // Off every unfinished game's team and sign-up list.
+        $teamIds = Game::happening()->get()->flatMap(fn ($g) => [$g->team_a_id, $g->team_b_id])->all();
+        $user->teams()->detach($teamIds);
+        Team::whereIn('id', $teamIds)->where('captain_id', $user->id)->update(['captain_id' => null]);
+        \Illuminate\Support\Facades\DB::table('game_signups')->where('user_id', $user->id)
+            ->whereIn('game_id', Game::where('status', '!=', 'finished')->pluck('id'))->delete();
+        CurrentGame::flush();
+
+        Activity::log('suspend', "Suspended {$user->name} for {$data['days']} ".Str::plural('day', (int) $data['days']).($user->suspension_reason ? " ({$user->suspension_reason})" : '').'.');
+
+        return back()->with('status', "{$user->name} is suspended until {$user->suspended_until->format('M j, g:i A')}.");
+    }
+
+    public function unsuspend(User $user): RedirectResponse
+    {
+        $user->update(['suspended_until' => null, 'suspension_reason' => null]);
+        Activity::log('suspend', "Lifted {$user->name}'s suspension.");
+
+        return back()->with('status', "{$user->name} is no longer suspended.");
+    }
+
+    /** Who changed what. ?action= filters, ?game= shows one game. */
+    public function activity(Request $request): View
+    {
+        $action = array_key_exists($request->query('action'), Activity::LABELS) ? $request->query('action') : null;
+
+        $entries = \Illuminate\Support\Facades\DB::table('activity_log')
+            ->leftJoin('users', 'users.id', '=', 'activity_log.user_id')
+            ->leftJoin('games', 'games.id', '=', 'activity_log.game_id')
+            ->select('activity_log.*', 'users.name as user_name', 'games.title as game_title')
+            ->when($action, fn ($q) => $q->where('activity_log.action', $action))
+            ->when($request->integer('game'), fn ($q, $id) => $q->where('activity_log.game_id', $id))
+            ->orderByDesc('activity_log.id')
+            ->paginate(50)->withQueryString();
+
+        return view('admin.activity', ['entries' => $entries, 'action' => $action]);
+    }
+
+    public function teams(): View
+    {
+        // Each game has its own two teams: upcoming games first (including ones still waiting for teams), then recent results.
+        $with = ['gameTitle', 'teamA.players', 'teamB.players', 'teamA.captain', 'teamB.captain', 'winner'];
+
+        return view('admin.teams', [
+            'upcoming' => Game::with($with)->where('status', '!=', 'finished')->latest('id')->get(),
+            'finished' => Game::with($with)->where('status', 'finished')->withTeams()->latest('finished_at')->take(10)->get(),
+        ]);
+    }
+
+    /** Game titles (CS2, Valorant, …): the games matches can be hosted in. */
+    public function games(): View
+    {
+        return view('admin.games', [
+            'titles' => GameTitle::withCount(['maps', 'games'])->orderByDesc('is_default')->orderBy('name')->get(),
+        ]);
+    }
+
+    /** Map pools, one per game title, used for pick/ban. ?title= shows one game's maps. */
+    public function maps(Request $request): View
+    {
+        $titles = GameTitle::withCount(['maps', 'maps as active_maps_count' => fn ($q) => $q->where('is_active', true)])
+            ->with(['maps' => fn ($q) => $q->orderByDesc('is_active')->orderBy('name')])
+            ->orderByDesc('is_default')->orderBy('name')->get();
+        $selected = $titles->firstWhere('slug', $request->query('title'));
+
+        return view('admin.maps', [
+            'titles' => $titles,
+            'selected' => $selected,
+            'shown' => $selected ? collect([$selected]) : $titles,
+        ]);
+    }
+
+    public function discord(): View
+    {
+        $webhooks = config('services.discord.webhooks', []);
+
+        return view('admin.discord', [
+            'guilds' => Discord::guilds(),
+            'webhooks' => [
+                'Default (any server)' => filled($webhooks['default'] ?? null),
+                ...collect(Discord::guilds())->mapWithKeys(fn ($g, $key) => [$g['label'] => filled($webhooks[$key] ?? null)])->all(),
+            ],
+        ]);
+    }
+
+    public function backups(): View
+    {
+        return view('admin.backups', [
+            'backups' => \App\Models\GameBackup::with(['game', 'author'])->latest('id')->take(50)->get(),
         ]);
     }
 
@@ -32,20 +165,19 @@ class AdminController extends Controller
     public function userRows(): JsonResponse
     {
         $users = $this->usersQuery()->get();
-        $teams = Team::all();
 
         return response()->json([
             'count' => $users->count(),
             'rows' => $users->map(fn (User $u) => [
                 'id' => $u->id,
-                'html' => view('admin._user-row', ['u' => $u, 'teams' => $teams])->render(),
+                'html' => view('admin._user-row', ['u' => $u])->render(),
             ])->values(),
         ])->header('Cache-Control', 'no-store');
     }
 
     private function usersQuery()
     {
-        return User::with('team')->orderByDesc('is_admin')->orderByDesc('is_moderator')->orderBy('name');
+        return User::orderByDesc('is_admin')->orderByDesc('is_moderator')->orderBy('name');
     }
 
     /** Save team / moderator changes for many users at once. */
@@ -53,35 +185,52 @@ class AdminController extends Controller
     {
         $data = $request->validate([
             'users' => ['required', 'array'],
-            'users.*.team_id' => ['nullable', 'integer', Rule::exists('teams', 'id')],
+            // Team in the current game (the dropdown only lists that game's two teams).
+            'users.*.team_id' => ['nullable', 'integer', Rule::in(collect(CurrentGame::teams())->pluck('id')->all())],
             'users.*.is_moderator' => ['sometimes', 'boolean'],
             'users.*.discord_id' => ['nullable', 'regex:/^\d{15,22}$/'],
         ], ['users.*.discord_id.regex' => 'A Discord ID is the 17–20 digit number from Discord (Developer Mode → Copy User ID).']);
 
         $saved = [];
+        $errors = [];
 
         foreach (User::whereIn('id', array_keys($data['users']))->get() as $user) {
             $input = $data['users'][$user->id];
 
-            $user->team_id = $input['team_id'] ?? null;
+            $teamChanged = array_key_exists('team_id', $input) && (int) ($input['team_id'] ?? 0) !== (int) $user->team_id;
+
             $user->is_moderator = (bool) ($input['is_moderator'] ?? false);
             if (array_key_exists('discord_id', $input)) {
                 $user->discord_id = $input['discord_id'] ?: null;
             }
             // Admin rights are never changed from the web UI — only via `php artisan scrims:admin` on the server.
 
-            if ($user->isDirty()) {
+            $dirty = $user->isDirty();
+            if ($dirty) {
                 $user->save();
-                $saved[] = $user->name;
             }
-
-            // A captain who leaves their team stops being its captain.
-            Team::where('captain_id', $user->id)->where('id', '!=', $user->team_id ?? 0)->update(['captain_id' => null]);
+            if ($teamChanged) {
+                // Joins that team (leaving the other one); a captain who leaves stops being captain.
+                try {
+                    $input['team_id'] ? $user->joinTeam(Team::find($input['team_id'])) : $user->leaveCurrentTeam();
+                } catch (\RuntimeException $e) {
+                    $errors[] = $e->getMessage();
+                    continue;
+                }
+            }
+            if ($dirty || $teamChanged) {
+                $saved[] = $user->name;
+                if ($user->wasChanged('is_moderator')) {
+                    Activity::log('user', ($user->is_moderator ? 'Made ' : 'Removed moderator from ').$user->name.'.');
+                }
+            }
         }
 
-        return back()->with('status', $saved
+        $response = back()->with('status', $saved
             ? 'Saved '.count($saved).' '.Str::plural('user', count($saved)).': '.implode(', ', $saved).'.'
             : 'No changes to save.');
+
+        return $errors ? $response->with('error', implode(' ', $errors)) : $response;
     }
 
     /* ---------- Check-in: teams must join within the window or get disqualified ---------- */
@@ -90,6 +239,8 @@ class AdminController extends Controller
     {
         abort_if($game->status === 'finished', 422, 'This game is already finished.');
         $game->startCheckin();
+        Announcer::checkinStarted($game);
+        Activity::log('checkin', 'Started check-in.', $game);
 
         return back()->with('status', 'Check-in started — both teams have '.Game::CHECKIN_MINUTES.' minutes to join.');
     }
@@ -108,23 +259,39 @@ class AdminController extends Controller
 
         $game->markJoined((int) $data['team_id'], (bool) $data['joined']);
         $team = (int) $data['team_id'] === $game->team_a_id ? $game->teamA : $game->teamB;
+        Activity::log('checkin', $data['joined'] ? "Marked {$team->name} as joined." : "Marked {$team->name} as not joined.", $game);
 
         if (! $game->checkin_resolved_at) {
             return back()->with('status', $data['joined'] ? "{$team->name} joined." : "{$team->name} marked as not joined.");
         }
 
-        // Both teams in -> move everyone into their team voice channels (if Discord is set up for this game).
+        [$message, $error] = self::checkinComplete($game);
+        $response = back()->with('status', $message);
+
+        return $error ? $response->with('error', $error) : $response;
+    }
+
+    /**
+     * Both teams are in: move everyone into their team voice channels (if Discord is set up for this game).
+     * Shared by the admin "joined" buttons and the captains' "We're ready" button.
+     *
+     * @return array{0:string, 1:?string} [status message, error message]
+     */
+    public static function checkinComplete(Game $game): array
+    {
         $message = 'Both teams joined — check-in complete.';
+        Activity::log('checkin', 'Check-in complete: both teams joined.', $game);
+
         if (Discord::configured() && $game->discord_guild) {
             try {
                 $result = app(Discord::class)->moveGamePlayers($game);
                 $message .= ' Discord: '.Discord::summarize($result).'.'.ModController::discordDetail($result);
             } catch (\RuntimeException $e) {
-                return back()->with('status', $message)->with('error', 'Discord move failed: '.$e->getMessage());
+                return [$message, 'Discord move failed: '.$e->getMessage()];
             }
         }
 
-        return back()->with('status', $message);
+        return [$message, null];
     }
 
     public function addBuffer(Game $game): RedirectResponse
@@ -144,35 +311,6 @@ class AdminController extends Controller
         $game->cancelCheckin();
 
         return back()->with('status', 'Check-in cancelled.');
-    }
-
-    /* ---------- Where a hosted game is streamed ---------- */
-
-    public function storeStream(Request $request, Game $game): RedirectResponse
-    {
-        $data = $request->validate([
-            'url' => ['required', 'url:http,https', 'max:500'],
-            'label' => ['nullable', 'string', 'max:60'],
-        ]);
-
-        if ($game->streams()->count() >= 8) {
-            return back()->with('error', 'A game can have at most 8 stream links.');
-        }
-
-        $stream = $game->streams()->create([
-            'url' => $data['url'],
-            'label' => $data['label'] ?? null,
-            'platform' => GameStream::detectPlatform($data['url']),
-        ]);
-
-        return back()->with('status', "Added {$stream->platformName()} stream.");
-    }
-
-    public function destroyStream(GameStream $stream): RedirectResponse
-    {
-        $stream->delete();
-
-        return back()->with('status', 'Stream link removed.');
     }
 
     public function storeMap(Request $request): RedirectResponse

@@ -19,11 +19,14 @@ class GameStateController extends Controller
 
         $game = $request->filled('game') ? Game::find($request->integer('game')) : Game::current();
 
+        // For pages showing every happening game (the homepage).
+        $all = ['all' => Game::happeningStamp(), 'happening' => Game::happening()->count()];
+
         if (! $game) {
-            return response()->json(['id' => null, 'stamp' => null]);
+            return response()->json(['id' => null, 'stamp' => null] + $all);
         }
 
-        return response()->json([
+        return response()->json($all + [
             'id' => $game->id,
             'stamp' => $game->stamp(),
             'status' => $game->status,

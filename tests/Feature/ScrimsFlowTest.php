@@ -53,6 +53,7 @@ class ScrimsFlowTest extends TestCase
 
     public function test_admin_assigns_team_mod_and_maps(): void
     {
+        $this->checkinGame(); // teams belong to a game: this one uses the two shared teams
         $admin = User::factory()->create(['is_admin' => true]);
         $player = User::factory()->create();
 
@@ -74,7 +75,7 @@ class ScrimsFlowTest extends TestCase
         ]]);
         $this->assertFalse($player->fresh()->is_admin);
         $this->assertTrue($other->fresh()->is_admin);
-        $this->actingAs($admin)->get('/admin')->assertDontSee('name="users['.$player->id.'][is_admin]"', false);
+        $this->actingAs($admin)->get('/admin/users')->assertDontSee('name="users['.$player->id.'][is_admin]"', false);
 
         // only the server command can change admin rights
         $this->artisan('scrims:admin', ['user' => $player->id])->assertSuccessful();
@@ -103,6 +104,7 @@ class ScrimsFlowTest extends TestCase
 
         $this->actingAs($mod)->post('/mod/games', ['title' => 'Scrim #1', 'game_title_id' => $this->cs2->id, 'best_of' => 1]);
         $game = Game::first();
+        $this->useSharedTeams($game);
 
         $this->actingAs($mod)->post("/mod/games/{$game->id}/toss")->assertSessionHas('status');
         $game->refresh();
@@ -177,6 +179,7 @@ class ScrimsFlowTest extends TestCase
 
     public function test_team_names_by_mod_and_captain(): void
     {
+        $this->checkinGame(); // teams belong to a game: this one uses the two shared teams
         $this->assertSame('red', $this->ashimpo->side);
         $this->assertSame('blue', $this->mercyless->side);
 
@@ -201,7 +204,8 @@ class ScrimsFlowTest extends TestCase
         $this->assertSame('Mercy Squad', $this->mercyless->fresh()->name);
 
         $this->get('/')->assertSee('Mercy Squad')->assertSee('Team Blue')->assertSee('Team Red');
-        $this->actingAs($mod)->get('/mod')->assertOk()->assertSee('Teams &amp; captains', false);
+        $game = Game::latest('id')->first();
+        $this->actingAs($mod)->get("/mod/games/{$game->id}")->assertOk()->assertSee('Teams &amp; players', false)->assertSee('Mercy Squad');
     }
 
     public function test_game_titles_and_title_specific_map_pools(): void
@@ -234,6 +238,7 @@ class ScrimsFlowTest extends TestCase
         // host a CS2 game, then switch it to Valorant: veto uses Valorant maps only
         $this->actingAs($mod)->post('/mod/games', ['title' => 'Val night', 'game_title_id' => $this->cs2->id, 'best_of' => 1]);
         $game = Game::latest('id')->first();
+        $this->useSharedTeams($game);
         $this->actingAs($mod)->post("/mod/games/{$game->id}/title", ['game_title_id' => $valorant->id])->assertSessionHas('status');
         $game->refresh();
         $this->assertSame($valorant->id, $game->game_title_id);
@@ -263,24 +268,33 @@ class ScrimsFlowTest extends TestCase
         // no streams -> no watch buttons
         $this->get('/')->assertOk()->assertDontSee('Watch:')->assertDontSee('watch it live');
 
-        // mods can't add streams
-        $this->actingAs($mod)->post("/admin/games/{$game->id}/streams", ['url' => 'https://kick.com/mercylesscs'])->assertRedirect('/');
+        // players (not staff) can't add streams; mods can
+        $player = User::factory()->create();
+        $this->actingAs($player)->post("/mod/games/{$game->id}/streams", ['url' => 'https://kick.com/mercylesscs'])->assertRedirect('/');
+        $this->assertSame(0, $game->streams()->count());
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/streams", ['url' => 'https://kick.com/modchannel'])->assertSessionHas('status');
+        $modStream = $game->streams()->first();
+        $this->actingAs($mod)->delete("/mod/streams/{$modStream->id}")->assertSessionHas('status');
         $this->assertSame(0, $game->streams()->count());
 
         // admin adds several; platform detected from URL
-        foreach (['https://www.youtube.com/watch?v=k1i0mEw8xAU', 'https://kick.com/mercylesscs', 'https://www.twitch.tv/snypetv', 'https://example.com/live'] as $url) {
-            $this->actingAs($admin)->post("/admin/games/{$game->id}/streams", ['url' => $url])->assertSessionHas('status');
+        foreach (['https://www.youtube.com/watch?v=k1i0mEw8xAU', 'https://kick.com/mercylesscs', 'https://www.twitch.tv/snypetv', 'https://www.tiktok.com/@snypetv/live'] as $url) {
+            $this->actingAs($admin)->post("/mod/games/{$game->id}/streams", ['url' => $url])->assertSessionHas('status');
         }
-        $this->assertSame(['youtube', 'kick', 'twitch', 'other'], $game->streams()->pluck('platform')->all());
+        $this->assertSame(['youtube', 'kick', 'twitch', 'tiktok'], $game->streams()->pluck('platform')->all());
+
+        // other websites are refused
+        $this->actingAs($admin)->post("/mod/games/{$game->id}/streams", ['url' => 'https://example.com/live'])->assertSessionHasErrors('url');
 
         // only http(s)
-        $this->actingAs($admin)->post("/admin/games/{$game->id}/streams", ['url' => 'javascript:alert(1)'])->assertSessionHasErrors('url');
+        $this->actingAs($admin)->post("/mod/games/{$game->id}/streams", ['url' => 'javascript:alert(1)'])->assertSessionHasErrors('url');
 
         $home = $this->get('/');
         $home->assertSee('Watch:')->assertSee('kick.com/mercylesscs')->assertSee('twitch.tv/snypetv')
-            ->assertSee('Live on YouTube, Kick, Twitch &amp; Stream', false);
+            ->assertSee('Live on YouTube, Kick, Twitch &amp; TikTok', false);
         // not in the header nav
-        $nav = substr($home->getContent(), strpos($home->getContent(), '<nav>'), strpos($home->getContent(), '</nav>') - strpos($home->getContent(), '<nav>'));
+        $start = strpos($home->getContent(), '<nav class="site-nav"');
+        $nav = substr($home->getContent(), $start, strpos($home->getContent(), '</nav>', $start) - $start);
         $this->assertStringNotContainsString('kick.com', $nav);
 
         // shown on the player game page too
@@ -288,15 +302,15 @@ class ScrimsFlowTest extends TestCase
         $this->actingAs($player)->get('/game')->assertSee('kick.com/mercylesscs');
         auth()->logout();
 
-        $this->actingAs($mod)->get("/mod/games/{$game->id}")->assertOk()->assertSee('twitch.tv/snypetv')->assertDontSee('Add stream link');
+        $this->actingAs($mod)->get("/mod/games/{$game->id}")->assertOk()->assertSee('twitch.tv/snypetv')->assertSee('Add stream link');
         $this->actingAs($admin)->get("/mod/games/{$game->id}")->assertOk()->assertSee('Add stream link');
 
         // removing all hides them again
         foreach ($game->streams as $stream) {
-            $this->actingAs($admin)->delete("/admin/streams/{$stream->id}")->assertSessionHas('status');
+            $this->actingAs($admin)->delete("/mod/streams/{$stream->id}")->assertSessionHas('status');
         }
         auth()->logout();
-        $this->get('/')->assertDontSee('Watch:');
+        $this->get('/')->assertDontSee('Watch:')->assertDontSee('id="streams"', false);
     }
 
     public function test_mod_sets_and_clears_start_time(): void
@@ -305,6 +319,7 @@ class ScrimsFlowTest extends TestCase
 
         $this->actingAs($mod)->post('/mod/games', ['title' => 'Timed', 'game_title_id' => $this->cs2->id, 'best_of' => 1, 'scheduled_at' => '2026-12-05T20:30']);
         $game = Game::latest('id')->first();
+        $this->useSharedTeams($game);
         $this->assertSame('2026-12-05 20:30', $game->scheduled_at->format('Y-m-d H:i'));
 
         $this->actingAs($mod)->post("/mod/games/{$game->id}/schedule", ['scheduled_at' => '2026-12-06T18:00'])->assertSessionHas('status');
@@ -381,6 +396,13 @@ class ScrimsFlowTest extends TestCase
         // clearing the winner removes the game from the board
         $this->actingAs($mod)->post("/mod/games/{$game->id}/winner", ['winner_id' => '']);
         $this->assertTrue(Leaderboard::forTitle($valorant)->isEmpty());
+    }
+
+    /** Give a freshly created game the two shared teams (what every game used before teams were per game). */
+    private function useSharedTeams(Game $game): void
+    {
+        $game->update(['team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id]);
+        $game->refresh();
     }
 
     private function checkinGame(): Game
@@ -470,13 +492,14 @@ class ScrimsFlowTest extends TestCase
 
     public function test_admin_saves_many_user_changes_at_once(): void
     {
+        $this->checkinGame(); // teams belong to a game: this one uses the two shared teams
         $admin = User::factory()->create(['is_admin' => true, 'name' => 'Boss']);
         $a = User::factory()->create(['name' => 'Alpha']);
         $b = User::factory()->create(['name' => 'Bravo', 'team_id' => $this->ashimpo->id]);
         $c = User::factory()->create(['name' => 'Charlie', 'is_moderator' => true]);
         $this->ashimpo->update(['captain_id' => $b->id]);
 
-        $page = $this->actingAs($admin)->get('/admin')->assertOk();
+        $page = $this->actingAs($admin)->get('/admin/users')->assertOk();
         $page->assertSee('Save all changes')->assertSee('Pending changes')->assertDontSee('admin/users/'.$a->id, false);
 
         $this->actingAs($admin)->patch('/admin/users', ['users' => [
@@ -519,10 +542,11 @@ class ScrimsFlowTest extends TestCase
 
     public function test_admin_users_rows_endpoint_for_auto_refresh(): void
     {
+        $this->checkinGame(); // teams belong to a game: this one uses the two shared teams
         $admin = User::factory()->create(['is_admin' => true, 'name' => 'Boss']);
         $mod = User::factory()->create(['is_moderator' => true]);
 
-        $this->actingAs($admin)->get('/admin')->assertSee('Auto-refresh (10s)');
+        $this->actingAs($admin)->get('/admin/users')->assertSee('Auto-refresh (10s)');
 
         $first = $this->actingAs($admin)->getJson('/admin/users/rows')->assertOk()->assertJsonPath('count', 2);
         $this->assertStringContainsString('data-user-row="'.$admin->id.'"', $first->json('rows.0.html'));
@@ -532,7 +556,7 @@ class ScrimsFlowTest extends TestCase
         $rows = $this->actingAs($admin)->getJson('/admin/users/rows')->assertJsonPath('count', 3)->json('rows');
         $html = collect($rows)->firstWhere('id', $new->id)['html'];
         $this->assertStringContainsString('Newbie', $html);
-        $this->assertStringContainsString('team-select blue', $html);
+        $this->assertStringNotContainsString('team-select', $html); // teams are set on each game page now
 
         // admins only
         $this->actingAs($mod)->getJson('/admin/users/rows')->assertRedirect('/');
@@ -579,7 +603,7 @@ class ScrimsFlowTest extends TestCase
 
         // visible on the match page and the admin page
         $this->actingAs($mod)->get("/mod/games/{$game->id}")->assertSee('Restart game from start')->assertSee('Before restart');
-        $this->actingAs($admin)->get('/admin')->assertSee('Game backups')->assertSee('Backup night');
+        $this->actingAs($admin)->get('/admin/backups')->assertSee('Game backups')->assertSee('Backup night');
 
         // restore (admins can too) -> everything back, leaderboard re-scored
         $this->actingAs($admin)->post("/mod/games/{$game->id}/backups/{$backup->id}/restore")->assertSessionHas('status');
@@ -741,6 +765,7 @@ class ScrimsFlowTest extends TestCase
         // pick the server when creating the game
         $this->actingAs($mod)->post('/mod/games', ['title' => 'Discord night', 'game_title_id' => $this->cs2->id, 'best_of' => 1, 'discord_guild' => 'snypetv']);
         $game = Game::latest('id')->first();
+        $this->useSharedTeams($game);
         $this->assertSame('snypetv', $game->discord_guild);
         $this->actingAs($mod)->get("/mod/games/{$game->id}")->assertSee('Move players to team channels')->assertSee('SnYpeTV');
 
@@ -804,7 +829,7 @@ class ScrimsFlowTest extends TestCase
 
         $admin = User::factory()->create(['is_admin' => true]);
         $u = User::factory()->create();
-        $this->actingAs($admin)->get('/admin')->assertSee('Discord ID');
+        $this->actingAs($admin)->get('/admin/users')->assertDontSee('Discord ID')->assertDontSee('data-field="team"', false);
         $this->actingAs($admin)->patch('/admin/users', ['users' => [$u->id => ['team_id' => '', 'is_moderator' => 0, 'discord_id' => '123456789012345678']]])
             ->assertSessionHas('status');
         $this->assertSame('123456789012345678', $u->fresh()->discord_id);
@@ -835,7 +860,7 @@ class ScrimsFlowTest extends TestCase
         $this->assertFalse($status['zeno']['joined']);
 
         $admin = User::factory()->create(['is_admin' => true]);
-        $this->actingAs($admin)->get('/admin')->assertOk()
+        $this->actingAs($admin)->get('/admin/discord')->assertOk()
             ->assertSee('Discord bot')->assertSee('Copy link')
             ->assertSee('client_id=1576277218185838783', false)
             ->assertSee('Bot joined')->assertSee('Bot not in server');
