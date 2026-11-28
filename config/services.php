@@ -35,6 +35,17 @@ return [
         ],
     ],
 
+    'discord' => [
+        'token' => env('DISCORD_BOT_TOKEN'),
+        // Servers a game can be played on: key => [label, guild id]. Empty ids are hidden.
+        'guilds' => array_filter([
+            'snypetv' => ['label' => env('DISCORD_GUILD_SNYPETV_LABEL', 'SnYpeTV'), 'id' => env('DISCORD_GUILD_SNYPETV')],
+            'zeno' => ['label' => env('DISCORD_GUILD_ZENO_LABEL', 'Zeno'), 'id' => env('DISCORD_GUILD_ZENO')],
+        ], fn ($g) => filled($g['id'])),
+        // Category the bot creates the team voice channels under.
+        'category' => env('DISCORD_CATEGORY_NAME', 'Scrims'),
+    ],
+
     'brass' => [
         'base_url' => env('BRASS_SSO_URL', 'https://accounts.brassdev.com'),
         'client_id' => env('BRASS_SSO_CLIENT_ID'),

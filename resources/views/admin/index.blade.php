@@ -41,6 +41,7 @@
                                 <tr>
                                     <th>Player</th>
                                     <th>Team</th>
+                                    <th>Discord ID</th>
                                     <th>Moderator</th>
                                     <th>Admin <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:500" title="Admin rights can only be changed on the server with: php artisan scrims:admin">ⓘ</span></th>
                                 </tr>
@@ -149,16 +150,18 @@
         if (side) sel.classList.add(side);
     };
 
+    const escape = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const changesFor = row => {
         const out = [];
         const team = row.querySelector('[data-field="team"]');
         const mod = row.querySelector('[data-field="mod"]');
+        const discord = row.querySelector('[data-field="discord"]');
         if (team.value !== team.dataset.original) out.push(`Team: ${teamName(team, team.dataset.original)} → <b>${teamName(team, team.value)}</b>`);
+        if (discord && discord.value.trim() !== discord.dataset.original) out.push(`Discord ID: ${escape(discord.dataset.original || 'none')} → <b>${escape(discord.value.trim() || 'none')}</b>`);
         if (+mod.checked !== +mod.dataset.original) out.push(`Mod: ${onOff(+mod.dataset.original)} → <b>${onOff(mod.checked)}</b>`);
         return out;
     };
 
-    const escape = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
     const render = () => {
         let n = 0;
@@ -176,6 +179,7 @@
         box.hidden = n === 0;
     };
 
+    form.addEventListener('input', e => { if (e.target.matches('[data-field="discord"]')) render(); });
     form.addEventListener('change', e => {
         if (e.target.matches('[data-field="team"]')) tint(e.target);
         render();
@@ -186,6 +190,7 @@
             const team = row.querySelector('[data-field="team"]');
             team.value = team.dataset.original; tint(team);
             row.querySelectorAll('input[type=checkbox][data-field]').forEach(cb => { cb.checked = cb.dataset.original === '1'; });
+            const d = row.querySelector('[data-field="discord"]'); if (d) d.value = d.dataset.original;
         });
         render();
     });

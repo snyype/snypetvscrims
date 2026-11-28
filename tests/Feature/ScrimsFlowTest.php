@@ -11,6 +11,8 @@ use App\Support\Leaderboard;
 use Database\Seeders\MapSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+use App\Services\Discord;
 use Tests\TestCase;
 
 class ScrimsFlowTest extends TestCase
@@ -666,5 +668,124 @@ class ScrimsFlowTest extends TestCase
         // history card links to the match page
         $this->get('/games/cs2/history')->assertSee(route('matches.show', $game), false);
         $this->get('/matches/999999')->assertNotFound();
+    }
+
+    private function fakeDiscord(array $existingChannels = []): void
+    {
+        config()->set('services.discord.token', 'test-token');
+        config()->set('services.discord.guilds', ['snypetv' => ['label' => 'SnYpeTV', 'id' => '111'], 'zeno' => ['label' => 'Zeno', 'id' => '222']]);
+        config()->set('services.discord.category', 'Scrims');
+
+        $next = 900;
+        Http::fake(function ($request) use ($existingChannels, &$next) {
+            $url = $request->url();
+            $m = $request->method();
+            if ($m === 'GET' && str_ends_with($url, '/guilds/111/channels')) {
+                return Http::response($existingChannels);
+            }
+            if ($m === 'POST' && str_ends_with($url, '/guilds/111/channels')) {
+                return Http::response(['id' => (string) ++$next, 'name' => $request['name'], 'type' => $request['type']]);
+            }
+            if ($m === 'PATCH' && str_contains($url, '/channels/')) {
+                return Http::response(['id' => 'x']);
+            }
+            if ($m === 'PATCH' && str_contains($url, '/members/')) {
+                return match (true) {
+                    str_ends_with($url, '/members/100000000000000001') => Http::response([], 200),
+                    str_ends_with($url, '/members/100000000000000002') => Http::response(['code' => 40032, 'message' => 'Target user is not connected to voice.'], 400),
+                    default => Http::response(['code' => 10007, 'message' => 'Unknown Member'], 404),
+                };
+            }
+
+            return Http::response([], 500);
+        });
+    }
+
+    public function test_discord_moves_team_players_into_created_team_channels(): void
+    {
+        $this->fakeDiscord();
+        $mod = User::factory()->create(['is_moderator' => true]);
+        $inVoice = User::factory()->create(['name' => 'InVoice', 'team_id' => $this->ashimpo->id, 'discord_id' => '100000000000000001']);
+        $notVoice = User::factory()->create(['name' => 'NotVoice', 'team_id' => $this->mercyless->id, 'discord_id' => '100000000000000002']);
+        $stranger = User::factory()->create(['name' => 'Stranger', 'team_id' => $this->mercyless->id, 'discord_id' => '100000000000000003']);
+        $noId = User::factory()->create(['name' => 'NoId', 'team_id' => $this->ashimpo->id]);
+
+        // pick the server when creating the game
+        $this->actingAs($mod)->post('/mod/games', ['title' => 'Discord night', 'game_title_id' => $this->cs2->id, 'best_of' => 1, 'discord_guild' => 'snypetv']);
+        $game = Game::latest('id')->first();
+        $this->assertSame('snypetv', $game->discord_guild);
+        $this->actingAs($mod)->get("/mod/games/{$game->id}")->assertSee('Move players to team channels')->assertSee('SnYpeTV');
+
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/discord/move")
+            ->assertSessionHas('status', 'Discord: 1 moved, 1 not in voice, 1 not in server, 1 without Discord ID. Not in voice: NotVoice. Not in server: Stranger. No Discord ID: NoId.');
+
+        // created the category, then one voice channel per team inside it
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && $r['type'] === 4 && $r['name'] === 'Scrims');
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && $r['type'] === 2 && $r['name'] === 'Team Ashimpo' && $r['parent_id'] === '901');
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && $r['type'] === 2 && $r['name'] === 'Team Mercyless');
+        Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/guilds/111/members/100000000000000001') && $r['channel_id'] === '902');
+        Http::assertSent(fn ($r) => $r->hasHeader('Authorization', 'Bot test-token'));
+        $this->assertSame(2, \DB::table('team_discord_channels')->count());
+        $this->assertSame('1 moved, 1 not in voice, 1 not in server, 1 without Discord ID', $game->fresh()->discord_sync_summary);
+
+        // switch server; players can't trigger it
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/discord", ['discord_guild' => 'zeno'])->assertSessionHas('status');
+        $this->assertSame('zeno', $game->fresh()->discord_guild);
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/discord", ['discord_guild' => 'nope'])->assertSessionHasErrors('discord_guild');
+        $this->actingAs($inVoice)->post("/mod/games/{$game->id}/discord/move")->assertRedirect('/');
+    }
+
+    public function test_discord_reuses_and_renames_existing_team_channel(): void
+    {
+        $this->fakeDiscord([
+            ['id' => '500', 'name' => 'Scrims', 'type' => 4],
+            ['id' => '501', 'name' => 'Old Red Name', 'type' => 2],
+            ['id' => '502', 'name' => 'Team Mercyless', 'type' => 2],
+        ]);
+        \DB::table('team_discord_channels')->insert(['team_id' => $this->ashimpo->id, 'guild_id' => '111', 'channel_id' => '501']);
+        $game = Game::create(['title' => 'Reuse', 'game_title_id' => $this->cs2->id, 'discord_guild' => 'snypetv', 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id]);
+
+        app(Discord::class)->moveGamePlayers($game);
+
+        Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/channels/501') && $r['name'] === 'Team Ashimpo');
+        Http::assertNotSent(fn ($r) => $r->method() === 'POST');
+        $this->assertSame('502', \DB::table('team_discord_channels')->where('team_id', $this->mercyless->id)->value('channel_id'));
+    }
+
+    public function test_discord_auto_moves_when_checkin_completes(): void
+    {
+        $this->fakeDiscord();
+        $admin = User::factory()->create(['is_admin' => true]);
+        User::factory()->create(['team_id' => $this->ashimpo->id, 'discord_id' => '100000000000000001']);
+        $game = $this->checkinGame();
+        $game->update(['discord_guild' => 'snypetv']);
+
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin");
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin/joined", ['team_id' => $this->ashimpo->id, 'joined' => 1]);
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), '/members/'));
+
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin/joined", ['team_id' => $this->mercyless->id, 'joined' => 1])
+            ->assertSessionHas('status', 'Both teams joined — check-in complete. Discord: 1 moved.');
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/members/100000000000000001'));
+    }
+
+    public function test_discord_ids_from_avatar_and_admin_edit(): void
+    {
+        $this->assertSame('457550620132638720', Discord::idFromAvatar('https://cdn.discordapp.com/avatars/457550620132638720/a_67.png?size=256'));
+        $this->assertNull(Discord::idFromAvatar('https://cdn.discordapp.com/embed/avatars/2.png'));
+
+        $admin = User::factory()->create(['is_admin' => true]);
+        $u = User::factory()->create();
+        $this->actingAs($admin)->get('/admin')->assertSee('Discord ID');
+        $this->actingAs($admin)->patch('/admin/users', ['users' => [$u->id => ['team_id' => '', 'is_moderator' => 0, 'discord_id' => '123456789012345678']]])
+            ->assertSessionHas('status');
+        $this->assertSame('123456789012345678', $u->fresh()->discord_id);
+        $this->actingAs($admin)->patch('/admin/users', ['users' => [$u->id => ['team_id' => '', 'discord_id' => 'abc']]])->assertSessionHasErrors();
+
+        // without config, the match page explains how to set it up
+        config()->set('services.discord.token', null);
+        $game = $this->checkinGame();
+        $this->actingAs($admin)->get("/mod/games/{$game->id}")->assertSee('DISCORD_BOT_TOKEN');
+        $this->actingAs($admin)->post("/mod/games/{$game->id}/discord/move")->assertSessionHas('error');
     }
 }

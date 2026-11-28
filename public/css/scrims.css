@@ -723,3 +723,5 @@ table.lb tr.me td { background: rgba(34,211,255,.08); }
 .pager { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 18px; flex-wrap: wrap; }
 .pager [aria-disabled="true"] { opacity: .4; pointer-events: none; }
 .vlog li .tag { min-width: 72px; justify-content: center; }
+input.discord-id { width: 190px; font-variant-numeric: tabular-nums; font-size: 13px; height: 38px; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; background: rgba(255,255,255,.08); padding: 1px 6px; border-radius: 6px; color: var(--ink); }

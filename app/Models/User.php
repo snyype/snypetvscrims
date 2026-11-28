@@ -24,6 +24,7 @@ class User extends Authenticatable
         'name',
         'email',
         'avatar',
+        'discord_id',
         'password',
         'email_verified_at',
         'registered_as_player_at',

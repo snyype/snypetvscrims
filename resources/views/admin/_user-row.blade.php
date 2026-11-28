@@ -26,6 +26,10 @@
         </select>
     </td>
     <td>
+        <input type="text" name="users[{{ $u->id }}][discord_id]" value="{{ $u->discord_id }}" data-field="discord" data-original="{{ $u->discord_id }}"
+               inputmode="numeric" pattern="\d{15,22}" maxlength="22" placeholder="not linked" aria-label="Discord ID for {{ $u->name }}" class="discord-id">
+    </td>
+    <td>
         <input type="hidden" name="users[{{ $u->id }}][is_moderator]" value="0">
         <label class="check"><input type="checkbox" name="users[{{ $u->id }}][is_moderator]" value="1" data-field="mod" data-original="{{ (int) $u->is_moderator }}" @checked($u->is_moderator)> Mod</label>
     </td>

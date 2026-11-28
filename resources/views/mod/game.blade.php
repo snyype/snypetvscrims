@@ -189,6 +189,38 @@
             @endif
         </div>
 
+        {{-- Discord --}}
+        <div class="panel" id="discord">
+            <h2>🎧 Discord <small>move each team into its own voice channel</small></h2>
+            @if (! $discordReady)
+                <p class="hint">Discord isn't set up yet. Add <code>DISCORD_BOT_TOKEN</code> and <code>DISCORD_GUILD_SNYPETV</code> / <code>DISCORD_GUILD_ZENO</code> to the server's <code>.env</code>, then run <code>php artisan config:cache</code>.</p>
+            @else
+                <form method="POST" action="{{ route('mod.games.discord', $game) }}" class="form-row">
+                    @csrf
+                    <label class="check" for="discord_guild">Server</label>
+                    <select id="discord_guild" name="discord_guild">
+                        <option value="">— Not on Discord —</option>
+                        @foreach ($discordGuilds as $key => $g)
+                            <option value="{{ $key }}" @selected($game->discord_guild === $key)>{{ $g['label'] }}</option>
+                        @endforeach
+                    </select>
+                    <button type="submit" class="btn btn-ghost btn-xs">Save</button>
+                </form>
+
+                <form method="POST" action="{{ route('mod.games.discord.move', $game) }}" style="margin-top:14px">
+                    @csrf
+                    <button type="submit" class="btn btn-cyan btn-xs" @disabled(! $game->discord_guild)>🔊 Move players to team channels</button>
+                </form>
+                <p class="hint" style="margin-top:8px">
+                    The bot creates a <b>{{ config('services.discord.category') }}</b> category with a voice channel per team ({{ $game->teamA->name }}, {{ $game->teamB->name }}) and moves each player who is <b>already in a voice channel</b> on that server.
+                    It also runs automatically when check-in completes with both teams joined.
+                </p>
+                @if ($game->discord_synced_at)
+                    <p class="coin" style="margin-top:8px">Last move: <b>{{ $game->discord_sync_summary }}</b> · {{ $game->discord_synced_at->format('M j, g:i:s A') }}</p>
+                @endif
+            @endif
+        </div>
+
         {{-- Streams --}}
         <div class="panel">
             <h2>📺 Streams <small>shown on the homepage while this is the current game</small></h2>

@@ -8,6 +8,7 @@ use App\Models\GameTitle;
 use App\Models\Map;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Discord;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -54,7 +55,8 @@ class AdminController extends Controller
             'users' => ['required', 'array'],
             'users.*.team_id' => ['nullable', 'integer', Rule::exists('teams', 'id')],
             'users.*.is_moderator' => ['sometimes', 'boolean'],
-        ]);
+            'users.*.discord_id' => ['nullable', 'regex:/^\d{15,22}$/'],
+        ], ['users.*.discord_id.regex' => 'A Discord ID is the 17–20 digit number from Discord (Developer Mode → Copy User ID).']);
 
         $saved = [];
 
@@ -63,6 +65,9 @@ class AdminController extends Controller
 
             $user->team_id = $input['team_id'] ?? null;
             $user->is_moderator = (bool) ($input['is_moderator'] ?? false);
+            if (array_key_exists('discord_id', $input)) {
+                $user->discord_id = $input['discord_id'] ?: null;
+            }
             // Admin rights are never changed from the web UI — only via `php artisan scrims:admin` on the server.
 
             if ($user->isDirty()) {
@@ -104,9 +109,22 @@ class AdminController extends Controller
         $game->markJoined((int) $data['team_id'], (bool) $data['joined']);
         $team = (int) $data['team_id'] === $game->team_a_id ? $game->teamA : $game->teamB;
 
-        return back()->with('status', $game->checkin_resolved_at
-            ? 'Both teams joined — check-in complete.'
-            : ($data['joined'] ? "{$team->name} joined." : "{$team->name} marked as not joined."));
+        if (! $game->checkin_resolved_at) {
+            return back()->with('status', $data['joined'] ? "{$team->name} joined." : "{$team->name} marked as not joined.");
+        }
+
+        // Both teams in -> move everyone into their team voice channels (if Discord is set up for this game).
+        $message = 'Both teams joined — check-in complete.';
+        if (Discord::configured() && $game->discord_guild) {
+            try {
+                $result = app(Discord::class)->moveGamePlayers($game);
+                $message .= ' Discord: '.Discord::summarize($result).'.'.ModController::discordDetail($result);
+            } catch (\RuntimeException $e) {
+                return back()->with('status', $message)->with('error', 'Discord move failed: '.$e->getMessage());
+            }
+        }
+
+        return back()->with('status', $message);
     }
 
     public function addBuffer(Game $game): RedirectResponse

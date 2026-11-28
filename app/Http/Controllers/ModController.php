@@ -8,6 +8,7 @@ use App\Models\GameTitle;
 use App\Models\Map;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Discord;
 use App\Support\Leaderboard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,6 +27,7 @@ class ModController extends Controller
             'games' => Game::with(['gameTitle', 'teamA', 'teamB', 'winner'])->latest('id')->get(),
             'teams' => Team::with(['players', 'captain'])->get(),
             'titles' => GameTitle::withCount(['maps', 'games'])->orderByDesc('is_default')->orderBy('name')->get(),
+            'discordGuilds' => Discord::guilds(),
         ]);
     }
 
@@ -36,6 +38,7 @@ class ModController extends Controller
             'game_title_id' => ['required', Rule::exists('game_titles', 'id')],
             'best_of' => ['required', Rule::in([1, 3])],
             'scheduled_at' => ['nullable', 'date'],
+            'discord_guild' => ['nullable', Rule::in(array_keys(Discord::guilds()))],
         ]);
 
         $teams = Team::orderBy('id')->take(2)->pluck('id');
@@ -58,6 +61,8 @@ class ModController extends Controller
             'remaining' => $game->status === 'veto' || $game->status === 'setup' ? $game->remainingMaps() : collect(),
             'allMaps' => $game->mapPool()->get(),
             'titles' => GameTitle::withCount(['maps' => fn ($q) => $q->where('is_active', true)])->orderBy('name')->get(),
+            'discordGuilds' => Discord::guilds(),
+            'discordReady' => Discord::configured(),
             'stats' => $game->stats->keyBy('user_id'),
         ]);
     }
@@ -71,6 +76,38 @@ class ModController extends Controller
         return back()->with('status', $game->scheduled_at
             ? 'Start time set to '.$game->scheduled_at->format('D, M j · g:i A').'.'
             : 'Start time cleared.');
+    }
+
+    /* ---------- Discord: which server + move players into team voice channels ---------- */
+
+    public function setDiscordGuild(Request $request, Game $game): RedirectResponse
+    {
+        $data = $request->validate(['discord_guild' => ['nullable', Rule::in(array_keys(Discord::guilds()))]]);
+        $game->update(['discord_guild' => $data['discord_guild'] ?? null]);
+
+        return back()->with('status', $game->discord_guild
+            ? 'Game is on the '.Discord::guildLabel($game->discord_guild).' Discord server.'
+            : 'Discord server cleared.');
+    }
+
+    public function moveToChannels(Game $game, Discord $discord): RedirectResponse
+    {
+        try {
+            $result = $discord->moveGamePlayers($game);
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('status', 'Discord: '.Discord::summarize($result).'.'.self::discordDetail($result));
+    }
+
+    /** "Not in voice: A, B" style detail for the flash message. */
+    public static function discordDetail(array $r): string
+    {
+        return collect(['not_in_voice' => 'Not in voice', 'not_in_server' => 'Not in server', 'no_discord_id' => 'No Discord ID', 'failed' => 'Failed'])
+            ->filter(fn ($label, $key) => ! empty($r[$key]))
+            ->map(fn ($label, $key) => " {$label}: ".implode(', ', $r[$key]).'.')
+            ->join('');
     }
 
     /** Reset the game to the start; everything is backed up first. */

@@ -93,6 +93,8 @@ class BrassSsoController extends Controller
             'avatar' => $claims['picture'] ?? $user->avatar,
             'email_verified_at' => ($claims['email_verified'] ?? false) ? ($user->email_verified_at ?? now()) : $user->email_verified_at,
         ]);
+        // Discord user id from a Discord avatar URL; keep a manually entered one if the avatar has none.
+        $user->discord_id = \App\Services\Discord::idFromAvatar($user->avatar) ?? $user->discord_id;
         $user->registered_as_player_at ??= now();
         $user->save();
 

@@ -25,6 +25,14 @@
                         <option value="1">BO1</option>
                         <option value="3">BO3</option>
                     </select>
+                    @if ($discordGuilds)
+                        <select name="discord_guild" aria-label="Discord server">
+                            <option value="">Discord server…</option>
+                            @foreach ($discordGuilds as $key => $g)
+                                <option value="{{ $key }}" @selected(old('discord_guild') === $key)>{{ $g['label'] }}</option>
+                            @endforeach
+                        </select>
+                    @endif
                     <input type="datetime-local" name="scheduled_at" value="{{ old('scheduled_at') }}" aria-label="Start time ({{ config('app.timezone') }})" title="Start time ({{ config('app.timezone') }}, optional)">
                     <button type="submit" class="btn btn-primary btn-xs">Create</button>
                 </form>

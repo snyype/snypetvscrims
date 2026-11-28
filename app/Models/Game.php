@@ -13,7 +13,7 @@ class Game extends Model
 {
     public const STATUSES = ['setup', 'veto', 'live', 'finished'];
 
-    protected $fillable = ['title', 'game_title_id', 'best_of', 'status', 'team_a_id', 'team_b_id', 'toss_winner_id', 'veto_starter_id', 'map_pool_size', 'scheduled_at', 'winner_id', 'finished_at',
+    protected $fillable = ['title', 'game_title_id', 'discord_guild', 'discord_synced_at', 'discord_sync_summary', 'best_of', 'status', 'team_a_id', 'team_b_id', 'toss_winner_id', 'veto_starter_id', 'map_pool_size', 'scheduled_at', 'winner_id', 'finished_at',
         'checkin_started_at', 'checkin_deadline', 'checkin_resolved_at', 'team_a_joined_at', 'team_b_joined_at', 'forfeit_team_id'];
 
     /** Check-in window length and the buffer an admin can add. */
@@ -26,6 +26,7 @@ class Game extends Model
             'finished_at' => 'datetime', 'scheduled_at' => 'datetime',
             'checkin_started_at' => 'datetime', 'checkin_deadline' => 'datetime', 'checkin_resolved_at' => 'datetime',
             'team_a_joined_at' => 'datetime', 'team_b_joined_at' => 'datetime',
+            'discord_synced_at' => 'datetime',
         ];
     }
 
