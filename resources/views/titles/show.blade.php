@@ -43,7 +43,10 @@
 
         @if ($results->isNotEmpty())
             <section class="panel">
-                <h2>Recent results</h2>
+                <div class="panel-head">
+                    <h2>Recent results</h2>
+                    <a href="{{ route('titles.history', $title) }}" class="btn btn-ghost btn-xs">Full history →</a>
+                </div>
                 @foreach ($results as $g)
                     @include('partials.game-summary', ['g' => $g])
                 @endforeach

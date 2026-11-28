@@ -331,6 +331,19 @@
             </div>
         @endif
 
+        {{-- Restart + backups --}}
+        <div class="panel" id="backups">
+            <h2>♻️ Restart &amp; backups</h2>
+            <p class="hint">Restarting resets toss, pick/ban, round scores, K/D/A, winner and check-in back to the start. Name, game, format, teams, start time and streams stay. A backup is saved first, and every backup can be restored.</p>
+            <form method="POST" action="{{ route('mod.games.restart', $game) }}" style="margin:12px 0 6px"
+                  onsubmit="return confirm('Restart this game from the start? Current progress will be saved as a backup.')">
+                @csrf
+                <button type="submit" class="btn btn-danger btn-xs">↺ Restart game from start</button>
+            </form>
+            <h3>Backups</h3>
+            @include('partials.backup-list', ['backups' => $game->backups->each->setRelation('game', $game)])
+        </div>
+
         <form method="POST" action="{{ route('mod.games.destroy', $game) }}" onsubmit="return confirm('Delete this game and all its scores?')">
             @csrf @method('DELETE')
             <button type="submit" class="btn btn-danger btn-xs">Delete game</button>

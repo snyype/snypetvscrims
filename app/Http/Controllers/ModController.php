@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Game;
+use App\Models\GameBackup;
 use App\Models\GameTitle;
 use App\Models\Map;
 use App\Models\Team;
@@ -49,7 +50,7 @@ class ModController extends Controller
 
     public function show(Game $game): View
     {
-        $game->load(['gameTitle', 'streams', 'forfeitTeam', 'teamA.players', 'teamB.players', 'teamA.captain', 'teamB.captain', 'tossWinner', 'vetoStarter', 'winner', 'vetoes.map', 'vetoes.team', 'stats']);
+        $game->load(['gameTitle', 'streams', 'forfeitTeam', 'backups.author', 'teamA.players', 'teamB.players', 'teamA.captain', 'teamB.captain', 'tossWinner', 'vetoStarter', 'winner', 'vetoes.map', 'vetoes.team', 'stats']);
 
         return view('mod.game', [
             'game' => $game,
@@ -70,6 +71,22 @@ class ModController extends Controller
         return back()->with('status', $game->scheduled_at
             ? 'Start time set to '.$game->scheduled_at->format('D, M j · g:i A').'.'
             : 'Start time cleared.');
+    }
+
+    /** Reset the game to the start; everything is backed up first. */
+    public function restart(Request $request, Game $game): RedirectResponse
+    {
+        $game->restartFromStart($request->user());
+
+        return back()->with('status', 'Game restarted from the start. A backup was saved — restore it below if needed.');
+    }
+
+    public function restoreBackup(Request $request, Game $game, GameBackup $backup): RedirectResponse
+    {
+        $game->restoreBackup($backup, $request->user());
+
+        return redirect()->route('mod.games.show', $game)
+            ->with('status', 'Restored the backup from '.$backup->created_at->format('M j, g:i A').'. The previous state was backed up too.');
     }
 
     public function destroyGame(Game $game): RedirectResponse

@@ -537,4 +537,134 @@ class ScrimsFlowTest extends TestCase
         auth()->logout();
         $this->getJson('/admin/users/rows')->assertUnauthorized();
     }
+
+    public function test_restart_from_start_backs_up_and_restore_brings_everything_back(): void
+    {
+        $mod = User::factory()->create(['is_moderator' => true, 'name' => 'ModMan']);
+        $admin = User::factory()->create(['is_admin' => true]);
+        $p1 = User::factory()->create(['team_id' => $this->ashimpo->id]);
+        $p2 = User::factory()->create(['team_id' => $this->mercyless->id]);
+
+        $game = Game::create(['title' => 'Backup night', 'game_title_id' => $this->cs2->id, 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id, 'scheduled_at' => '2026-12-10 20:00:00']);
+        $game->streams()->create(['url' => 'https://kick.com/x', 'platform' => 'kick']);
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/toss");
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/map", ['random' => 1]);
+        $decider = $game->vetoes()->first();
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/scores", [
+            'rounds' => [$decider->id => ['a' => 13, 'b' => 7]],
+            'stats' => [$p1->id => ['kills' => 20, 'deaths' => 5, 'assists' => 3], $p2->id => ['kills' => 9, 'deaths' => 18, 'assists' => 2]],
+        ]);
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/winner", ['winner_id' => $this->ashimpo->id]);
+        $this->assertSame(2, Leaderboard::forTitle($this->cs2)->count());
+
+        // restart (mods can)
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/restart")->assertSessionHas('status');
+        $game->refresh();
+        $this->assertSame('setup', $game->status);
+        $this->assertNull($game->winner_id);
+        $this->assertNull($game->toss_winner_id);
+        $this->assertSame(0, $game->vetoes()->count());
+        $this->assertSame(0, $game->stats()->count());
+        $this->assertSame('Backup night', $game->title);
+        $this->assertSame('2026-12-10 20:00', $game->scheduled_at->format('Y-m-d H:i'));
+        $this->assertSame(1, $game->streams()->count());
+        $this->assertTrue(Leaderboard::forTitle($this->cs2)->isEmpty());
+
+        $backup = $game->backups()->first();
+        $this->assertSame('restart', $backup->reason);
+        $this->assertSame($mod->id, $backup->created_by);
+        $this->assertStringContainsString('winner Team Ashimpo', $backup->summary);
+
+        // visible on the match page and the admin page
+        $this->actingAs($mod)->get("/mod/games/{$game->id}")->assertSee('Restart game from start')->assertSee('Before restart');
+        $this->actingAs($admin)->get('/admin')->assertSee('Game backups')->assertSee('Backup night');
+
+        // restore (admins can too) -> everything back, leaderboard re-scored
+        $this->actingAs($admin)->post("/mod/games/{$game->id}/backups/{$backup->id}/restore")->assertSessionHas('status');
+        $game->refresh();
+        $this->assertSame('finished', $game->status);
+        $this->assertSame($this->ashimpo->id, $game->winner_id);
+        $this->assertNotNull($game->toss_winner_id);
+        $this->assertSame(13, $game->vetoes()->first()->team_a_rounds);
+        $this->assertSame(20, $game->stats()->where('user_id', $p1->id)->value('kills'));
+        $this->assertSame(2, Leaderboard::forTitle($this->cs2)->count());
+        $this->assertNotNull($backup->fresh()->restored_at);
+
+        // the pre-restore state was backed up as well
+        $this->assertSame('before-restore', $game->backups()->first()->reason);
+        $this->assertSame(2, $game->backups()->count());
+
+        // a backup of another game can't be restored onto this one
+        $other = Game::create(['title' => 'Other', 'game_title_id' => $this->cs2->id, 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id]);
+        $this->actingAs($mod)->post("/mod/games/{$other->id}/backups/{$backup->id}/restore")->assertNotFound();
+
+        // players can't restart or restore
+        $this->actingAs($p1)->post("/mod/games/{$game->id}/restart")->assertRedirect('/');
+        $this->assertSame('finished', $game->fresh()->status);
+    }
+
+    private function finishedGame(string $title, int $winnerId, string $finishedAt, ?GameTitle $gt = null): Game
+    {
+        return Game::create([
+            'title' => $title, 'game_title_id' => ($gt ?? $this->cs2)->id,
+            'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id,
+            'status' => 'finished', 'winner_id' => $winnerId, 'finished_at' => $finishedAt,
+        ]);
+    }
+
+    public function test_history_page_lists_filters_and_paginates_finished_games(): void
+    {
+        for ($i = 1; $i <= 22; $i++) {
+            $this->finishedGame("Oct scrim {$i}", $this->ashimpo->id, sprintf('2026-10-%02d 20:00:00', $i));
+        }
+        $this->finishedGame('Nov blue win', $this->mercyless->id, '2026-11-05 20:00:00');
+        $this->finishedGame('Valorant only', $this->ashimpo->id, '2026-11-06 20:00:00', GameTitle::where('slug', 'valorant')->first());
+        Game::create(['title' => 'Still open', 'game_title_id' => $this->cs2->id, 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id]);
+
+        // newest first, 20 per page, only this title's finished games
+        $page1 = $this->get('/games/cs2/history')->assertOk();
+        $page1->assertSee('23 games')->assertSee('Nov blue win')->assertSee('Page 1 of 2')
+            ->assertDontSee('Valorant only')->assertDontSee('Still open')->assertDontSee('Oct scrim 2<', false);
+        $this->get('/games/cs2/history?page=2')->assertOk()->assertSee('Oct scrim 1')->assertSee('Page 2 of 2');
+
+        // filters
+        $this->get('/games/cs2/history?team='.$this->mercyless->id)->assertSee('1 game')->assertSee('Nov blue win')->assertDontSee('Oct scrim 5');
+        $this->get('/games/cs2/history?month=2026-10')->assertSee('22 games')->assertDontSee('Nov blue win');
+        $this->get('/games/cs2/history?month=2026-10')->assertSee('October 2026')->assertSee('November 2026');
+        $this->get('/games/cs2/history?month=nope')->assertSessionHasErrors('month');
+
+        // title page links to it
+        $this->get('/games/cs2')->assertSee(route('titles.history', $this->cs2), false);
+    }
+
+    public function test_public_match_page_shows_result_veto_rounds_and_kda(): void
+    {
+        $mod = User::factory()->create(['is_moderator' => true]);
+        $star = User::factory()->create(['name' => 'StarPlayer', 'team_id' => $this->ashimpo->id]);
+        $rival = User::factory()->create(['name' => 'Rival', 'team_id' => $this->mercyless->id]);
+
+        $game = Game::create(['title' => 'Detail night', 'game_title_id' => $this->cs2->id, 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id, 'veto_starter_id' => $this->ashimpo->id, 'toss_winner_id' => $this->ashimpo->id]);
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/veto/start");
+        for ($i = 0; $i < 6; $i++) {
+            $this->actingAs($mod)->post("/mod/games/{$game->id}/veto/random");
+        }
+        $decider = $game->vetoes()->where('action', 'decider')->first();
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/scores", [
+            'rounds' => [$decider->id => ['a' => 13, 'b' => 11]],
+            'stats' => [$star->id => ['kills' => 24, 'deaths' => 10, 'assists' => 5], $rival->id => ['kills' => 14, 'deaths' => 19, 'assists' => 2]],
+        ]);
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/winner", ['winner_id' => $this->ashimpo->id]);
+        auth()->logout();
+
+        $page = $this->get("/matches/{$game->id}")->assertOk();
+        $page->assertSee('Detail night')->assertSee('Team Ashimpo won')->assertSee('won the toss')
+            ->assertSee($decider->map->name)->assertSee('last map left')
+            ->assertSee('StarPlayer')->assertSee('MVP')->assertSee('2.90') // (24+5)/10
+            ->assertSee((string) Leaderboard::points(24, 10, 5, true, true))
+            ->assertDontSee('Manage');
+
+        // history card links to the match page
+        $this->get('/games/cs2/history')->assertSee(route('matches.show', $game), false);
+        $this->get('/matches/999999')->assertNotFound();
+    }
 }

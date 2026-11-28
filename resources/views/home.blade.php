@@ -141,7 +141,7 @@
                 @php($wins = $game->mapWins())
                 <div class="game-card">
                     <div class="top">
-                        <span class="title">{{ $game->title }}</span>
+                        <a class="title title-link" href="{{ route('matches.show', $game) }}">{{ $game->title }}</a>
                         <span class="form-row">@include('partials.title-badge', ['t' => $game->gameTitle, 'full' => true])<span class="tag {{ $game->status }}">{{ $game->statusLabel() }}</span></span>
                     </div>
                     <div class="scoreline">

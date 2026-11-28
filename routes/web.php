@@ -26,6 +26,8 @@ Route::get('/', function () {
 })->name('home');
 
 Route::get('/games/{title:slug}', [TitleController::class, 'show'])->name('titles.show');
+Route::get('/games/{title:slug}/history', [TitleController::class, 'history'])->name('titles.history');
+Route::get('/matches/{game}', [\App\Http\Controllers\MatchController::class, 'show'])->name('matches.show');
 
 Route::middleware('guest')->group(function () {
     Route::get('/auth/brass', [BrassSsoController::class, 'redirect'])->name('sso.redirect');
@@ -60,6 +62,8 @@ Route::middleware('auth')->group(function () {
         Route::patch('/teams/{team}', [ModController::class, 'updateTeam'])->name('teams.update');
         Route::post('/games/{game}/title', [ModController::class, 'assignTitle'])->name('games.title');
         Route::post('/games/{game}/schedule', [ModController::class, 'schedule'])->name('games.schedule');
+        Route::post('/games/{game}/restart', [ModController::class, 'restart'])->name('games.restart');
+        Route::post('/games/{game}/backups/{backup}/restore', [ModController::class, 'restoreBackup'])->name('games.backups.restore')->scopeBindings();
         Route::post('/titles', [ModController::class, 'storeTitle'])->name('titles.store');
         Route::post('/titles/{title}', [ModController::class, 'updateTitle'])->name('titles.update');
         Route::delete('/titles/{title}', [ModController::class, 'destroyTitle'])->name('titles.destroy');

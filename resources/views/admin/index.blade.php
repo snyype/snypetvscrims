@@ -66,6 +66,12 @@
             @endif
         </div>
 
+        {{-- Game backups --}}
+        <div class="panel" id="backups">
+            <h2>♻️ Game backups <small>latest 20 · saved on every restart / restore</small></h2>
+            @include('partials.backup-list', ['backups' => $backups, 'showGame' => true])
+        </div>
+
         {{-- Maps, grouped by game title --}}
         <div class="panel" id="maps">
             <h2>Map pools <small>each game has its own maps · used for pick/ban</small></h2>

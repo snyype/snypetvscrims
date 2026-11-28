@@ -127,7 +127,7 @@
                                     <td><span class="tag {{ $g->status }}">{{ $g->statusLabel() }}</span></td>
                                     <td>{{ $g->winner?->name ?? '—' }}</td>
                                     <td style="white-space:nowrap">{{ $g->scheduled_at?->format('M j, g:i A') ?? '—' }}</td>
-                                    <td><a href="{{ route('mod.games.show', $g) }}" class="btn btn-primary btn-xs">Manage</a></td>
+                                    <td style="white-space:nowrap"><a href="{{ route('mod.games.show', $g) }}" class="btn btn-primary btn-xs">Manage</a> <a href="{{ route('matches.show', $g) }}" class="btn btn-ghost btn-xs">View</a></td>
                                 </tr>
                             @endforeach
                         </tbody>

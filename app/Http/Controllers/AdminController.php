@@ -21,6 +21,7 @@ class AdminController extends Controller
     {
         return view('admin.index', [
             'users' => $this->usersQuery()->get(),
+            'backups' => \App\Models\GameBackup::with(['game', 'author'])->latest('id')->take(20)->get(),
             'teams' => Team::withCount('players')->with('captain')->get(),
             'titles' => GameTitle::with(['maps' => fn ($q) => $q->orderByDesc('is_active')->orderBy('name')])->orderByDesc('is_default')->orderBy('name')->get(),
         ]);

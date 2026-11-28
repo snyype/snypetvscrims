@@ -49,6 +49,11 @@ class Game extends Model
         return $this->hasMany(GameStream::class)->orderBy('id');
     }
 
+    public function backups(): HasMany
+    {
+        return $this->hasMany(GameBackup::class)->latest('id');
+    }
+
     public function stats(): HasMany
     {
         return $this->hasMany(PlayerStat::class);
@@ -196,6 +201,91 @@ class Game extends Model
         }
 
         return $wins;
+    }
+
+    /* ---------- Restart from the start, with backups ---------- */
+
+    /** Game fields that a restart clears and a restore brings back. */
+    public const PROGRESS_FIELDS = [
+        'status', 'toss_winner_id', 'veto_starter_id', 'map_pool_size', 'winner_id', 'forfeit_team_id', 'finished_at',
+        'checkin_started_at', 'checkin_deadline', 'checkin_resolved_at', 'team_a_joined_at', 'team_b_joined_at',
+    ];
+
+    /** Snapshot everything a restart would wipe. */
+    public function backup(string $reason, ?User $by = null): GameBackup
+    {
+        $this->load(['vetoes', 'stats', 'winner']);
+        $fields = [];
+        foreach (self::PROGRESS_FIELDS as $f) {
+            $v = $this->getAttribute($f);
+            $fields[$f] = $v instanceof \DateTimeInterface ? $v->format('Y-m-d H:i:s') : $v;
+        }
+
+        $summary = collect([
+            $this->statusLabel(),
+            $this->tossWinner ? 'toss done' : null,
+            $this->vetoes->isNotEmpty() ? $this->vetoes->count().' veto '.\Illuminate\Support\Str::plural('step', $this->vetoes->count()) : null,
+            $this->stats->isNotEmpty() ? $this->stats->count().' player '.\Illuminate\Support\Str::plural('stat', $this->stats->count()) : null,
+            $this->winner ? 'winner '.$this->winner->name.($this->wonByForfeit() ? ' (DQ)' : '') : null,
+        ])->filter()->join(' · ');
+
+        return $this->backups()->create([
+            'created_by' => $by?->id,
+            'reason' => $reason,
+            'summary' => $summary,
+            'data' => [
+                'game' => $fields,
+                'vetoes' => $this->vetoes->map->only(['map_id', 'team_id', 'action', 'position', 'acted_by', 'team_a_rounds', 'team_b_rounds'])->values()->all(),
+                'stats' => $this->stats->map->only(['user_id', 'team_id', 'kills', 'deaths', 'assists', 'points', 'is_mvp'])->values()->all(),
+            ],
+        ]);
+    }
+
+    /** Back up, then reset the game to how it was when created (keeps name, title, format, teams, time, streams). */
+    public function restartFromStart(?User $by = null): GameBackup
+    {
+        return DB::transaction(function () use ($by) {
+            $backup = $this->backup('restart', $by);
+            $this->vetoes()->delete();
+            $this->stats()->delete();
+            $this->update(array_merge(array_fill_keys(self::PROGRESS_FIELDS, null), ['status' => 'setup']));
+
+            return $backup;
+        });
+    }
+
+    /** Restore a backup of this game. The current state is backed up first, so a restore can be undone. */
+    public function restoreBackup(GameBackup $backup, ?User $by = null): void
+    {
+        abort_unless($backup->game_id === $this->id, 404);
+
+        DB::transaction(function () use ($backup, $by) {
+            $this->backup('before-restore', $by);
+            $data = $backup->data;
+
+            $this->vetoes()->delete();
+            $this->stats()->delete();
+            $this->update(collect($data['game'] ?? [])->only(self::PROGRESS_FIELDS)->all());
+
+            // Skip rows whose map / player no longer exists.
+            $maps = Map::whereIn('id', collect($data['vetoes'] ?? [])->pluck('map_id'))->pluck('id')->flip();
+            foreach ($data['vetoes'] ?? [] as $v) {
+                if (isset($maps[$v['map_id']])) {
+                    $this->vetoes()->create($v);
+                }
+            }
+            $users = User::whereIn('id', collect($data['stats'] ?? [])->pluck('user_id'))->pluck('id')->flip();
+            foreach ($data['stats'] ?? [] as $s) {
+                if (isset($users[$s['user_id']])) {
+                    $this->stats()->create(\Illuminate\Support\Arr::except($s, ['points', 'is_mvp']));
+                }
+            }
+
+            $backup->update(['restored_at' => now()]);
+        });
+
+        $this->refresh();
+        \App\Support\Leaderboard::scoreGame($this);
     }
 
     /* ---------- Check-in / disqualification ---------- */

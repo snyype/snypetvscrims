@@ -713,3 +713,13 @@ table.lb tr.me td { background: rgba(34,211,255,.08); }
 .panel-head h2 { margin-bottom: 0; }
 .refresh-ctl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .refresh-ctl .hint { font-size: 12px; }
+
+/* ---------- History + match pages ---------- */
+.title-link { color: inherit; text-decoration: none; }
+.title-link:hover { color: var(--cyan); }
+.details-link { justify-self: center; font-size: 13px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--cyan); }
+.details-link:hover { text-decoration: underline; }
+.history-filters { align-items: center; }
+.pager { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 18px; flex-wrap: wrap; }
+.pager [aria-disabled="true"] { opacity: .4; pointer-events: none; }
+.vlog li .tag { min-width: 72px; justify-content: center; }

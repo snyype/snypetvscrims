@@ -2,7 +2,7 @@
 @php($wins = $g->mapWins())
 <div class="game-card compact">
     <div class="top">
-        <span class="title">{{ $g->title }}</span>
+        <a class="title title-link" href="{{ route('matches.show', $g) }}">{{ $g->title }}</a>
         <span class="form-row"><span class="tag">BO{{ $g->best_of }}</span><span class="tag {{ $g->status }}">{{ $g->statusLabel() }}</span></span>
     </div>
     <div class="scoreline">
@@ -21,4 +21,5 @@
         <p style="text-align:center; font-weight:700;">🏆 {{ $g->winner->name }} won{{ $g->finished_at ? ' · '.$g->finished_at->format('M j') : '' }}</p>
     @endif
     @include('partials.game-meta', ['game' => $g])
+    <a class="details-link" href="{{ route('matches.show', $g) }}">Match details →</a>
 </div>
