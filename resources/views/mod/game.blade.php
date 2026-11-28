@@ -12,6 +12,7 @@
     <div class="page-head">
         <h1><span class="script">Game #{{ $game->id }}</span><span class="block">{{ $game->title }}</span></h1>
         <div class="form-row">
+            @include('partials.title-badge', ['t' => $game->gameTitle, 'full' => true])
             <span class="tag {{ $game->status }}">{{ $game->statusLabel() }}</span>
             <span class="tag">BO{{ $game->best_of }}</span>
             <a href="{{ route('mod.index') }}" class="btn btn-ghost btn-xs">← All games</a>
@@ -29,7 +30,7 @@
                 Captains:
                 <b>{{ $game->teamA->captain?->name ?? 'none' }}</b> /
                 <b>{{ $game->teamB->captain?->name ?? 'none' }}</b>
-                · <a href="{{ route('mod.index') }}#captains" style="color:var(--cyan)">change</a>
+                · <a href="{{ route('mod.index') }}#captains" style="color:var(--cyan)">rename teams / change captains</a>
             </p>
         </div>
 
@@ -71,6 +72,17 @@
             {{-- Map select --}}
             <div class="panel">
                 <h2>🗺️ Map select</h2>
+                @if ($game->status !== 'finished')
+                    <form method="POST" action="{{ route('mod.games.title', $game) }}" class="form-row" style="margin-bottom:12px">
+                        @csrf
+                        <select name="game_title_id" aria-label="Game played">
+                            @foreach ($titles as $t)
+                                <option value="{{ $t->id }}" @selected($game->game_title_id === $t->id)>{{ $t->name }} ({{ $t->maps_count }} maps)</option>
+                            @endforeach
+                        </select>
+                        <button class="btn btn-ghost btn-xs" type="submit" @if ($game->vetoes->isNotEmpty()) onclick="return confirm('Changing the game clears the current pick/ban. Continue?')" @endif>Change game</button>
+                    </form>
+                @endif
                 @if ($game->status === 'setup')
                     <p class="hint">Start the pick/ban phase for captains, or skip it and set the map yourself.</p>
                     <div class="form-row" style="margin-top:12px">

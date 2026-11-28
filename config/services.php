@@ -39,7 +39,7 @@ return [
         'base_url' => env('BRASS_SSO_URL', 'https://accounts.brassdev.com'),
         'client_id' => env('BRASS_SSO_CLIENT_ID'),
         'client_secret' => env('BRASS_SSO_CLIENT_SECRET'),
-        'redirect' => env('BRASS_SSO_REDIRECT_URI', env('APP_URL').'/callback'),
+        'redirect' => preg_replace('#(?<!:)/{2,}#', '/', env('BRASS_SSO_REDIRECT_URI') ?: rtrim((string) env('APP_URL'), '/').'/callback'),
         'scopes' => 'openid profile email',
     ],
 

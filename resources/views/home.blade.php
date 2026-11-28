@@ -3,7 +3,11 @@
 @section('title', 'Home')
 
 @section('content')
-    @php($me = auth()->user())
+    @php
+        $me = auth()->user();
+        $red = $teams->firstWhere('side', 'red');
+        $blue = $teams->firstWhere('side', 'blue');
+    @endphp
 
     <main class="wrap">
         <div class="hero">
@@ -14,7 +18,7 @@
                     <span class="block">the Scrims</span>
                 </h1>
                 <p class="lede">
-                    <strong>Team Ashimpo</strong> vs <strong>Team Mercyless</strong>.
+                    <strong style="color: var(--red)">{{ $red?->name }}</strong> vs <strong style="color: var(--blue)">{{ $blue?->name }}</strong>.
                     Sign up as a player, get drafted onto a team, and play the next match.
                 </p>
 
@@ -57,7 +61,7 @@
     <div class="ticker" aria-hidden="true">
         <div>
             @for ($i = 0; $i < 2; $i++)
-                <span>Team Ashimpo <i>vs</i> Team Mercyless</span><span>★</span><span>Counter-Strike 2</span><span>★</span><span>Scrim night</span><span>★</span><span>Live on Kick</span><span>★</span><span>Watch on YouTube</span><span>★</span><span>Register now</span><span>★</span>
+                <span>{{ $red?->name }} <i>vs</i> {{ $blue?->name }}</span><span>★</span><span>Counter-Strike 2</span><span>★</span><span>Scrim night</span><span>★</span><span>Live on Kick</span><span>★</span><span>Watch on YouTube</span><span>★</span><span>Register now</span><span>★</span>
             @endfor
         </div>
     </div>
@@ -69,17 +73,14 @@
                 <p>Rosters update as admins draft registered players.</p>
             </div>
 
-            @php($ashimpo = $teams->firstWhere('slug', 'ashimpo'))
-            @php($mercyless = $teams->firstWhere('slug', 'mercyless'))
-
             <div class="rosters">
-                @foreach ([$ashimpo, $mercyless] as $i => $team)
+                @foreach ([$red, $blue] as $i => $team)
                     @if ($i === 1)
                         <div class="vs">vs</div>
                     @endif
                     @if ($team)
-                        <div class="roster {{ $team->slug }}">
-                            <div class="role">{{ $team->slug === 'ashimpo' ? 'Terrorist' : 'Counter Terrorist' }}</div>
+                        <div class="roster {{ $team->side }}">
+                            <div class="role">{{ $team->sideLabel() }}</div>
                             <div class="name">{{ $team->name }}</div>
                             @if ($team->players->isEmpty())
                                 <p class="empty">No players drafted yet.</p>
@@ -112,7 +113,7 @@
                 <div class="game-card">
                     <div class="top">
                         <span class="title">{{ $game->title }}</span>
-                        <span class="tag {{ $game->status }}">{{ $game->statusLabel() }}</span>
+                        <span class="form-row">@include('partials.title-badge', ['t' => $game->gameTitle, 'full' => true])<span class="tag {{ $game->status }}">{{ $game->statusLabel() }}</span></span>
                     </div>
                     <div class="scoreline">
                         <span class="t" style="color: {{ $game->teamA->color }}">{{ $game->teamA->name }}</span>
@@ -150,7 +151,7 @@
                 </div>
                 <div class="step">
                     <h3>Get drafted</h3>
-                    <p>An admin puts you on Team Ashimpo or Team Mercyless and picks a captain for each side.</p>
+                    <p>An admin puts you on Team Red or Team Blue, and a captain is picked for each side.</p>
                 </div>
                 <div class="step">
                     <h3>Veto &amp; play</h3>

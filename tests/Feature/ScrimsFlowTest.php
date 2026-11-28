@@ -3,11 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\Game;
+use App\Models\GameTitle;
 use App\Models\Map;
 use App\Models\Team;
 use App\Models\User;
 use Database\Seeders\MapSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
 class ScrimsFlowTest extends TestCase
@@ -16,6 +18,7 @@ class ScrimsFlowTest extends TestCase
 
     private Team $ashimpo;
     private Team $mercyless;
+    private GameTitle $cs2;
 
     protected function setUp(): void
     {
@@ -23,6 +26,7 @@ class ScrimsFlowTest extends TestCase
         $this->seed(MapSeeder::class); // 7 maps
         $this->ashimpo = Team::where('slug', 'ashimpo')->first();
         $this->mercyless = Team::where('slug', 'mercyless')->first();
+        $this->cs2 = GameTitle::where('slug', 'cs2')->first();
     }
 
     public function test_access_rules(): void
@@ -60,8 +64,8 @@ class ScrimsFlowTest extends TestCase
         $this->assertTrue($admin->fresh()->is_admin);
         $this->assertSame($this->mercyless->id, $admin->fresh()->team_id);
 
-        $this->actingAs($admin)->post('/admin/maps', ['name' => 'Overpass'])->assertRedirect();
-        $this->assertDatabaseHas('maps', ['name' => 'Overpass', 'is_active' => true]);
+        $this->actingAs($admin)->post('/admin/maps', ['game_title_id' => $this->cs2->id, 'name' => 'Overpass'])->assertRedirect();
+        $this->assertDatabaseHas('maps', ['name' => 'Overpass', 'is_active' => true, 'game_title_id' => $this->cs2->id]);
 
         $this->get('/')->assertOk()->assertSee($player->name)->assertSee('Team Ashimpo')->assertSee('Team Mercyless');
     }
@@ -73,12 +77,12 @@ class ScrimsFlowTest extends TestCase
         $capB = User::factory()->create(['team_id' => $this->mercyless->id]);
         $pleb = User::factory()->create(['team_id' => $this->mercyless->id]);
 
-        $this->actingAs($mod)->post("/mod/teams/{$this->ashimpo->id}/captain", ['captain_id' => $capA->id]);
-        $this->actingAs($mod)->post("/mod/teams/{$this->mercyless->id}/captain", ['captain_id' => $capB->id]);
+        $this->actingAs($mod)->patch("/mod/teams/{$this->ashimpo->id}", ['name' => 'Team Ashimpo', 'captain_id' => $capA->id]);
+        $this->actingAs($mod)->patch("/mod/teams/{$this->mercyless->id}", ['name' => 'Team Mercyless', 'captain_id' => $capB->id]);
         // can't make a player from another team captain
-        $this->actingAs($mod)->post("/mod/teams/{$this->ashimpo->id}/captain", ['captain_id' => $pleb->id])->assertSessionHasErrors();
+        $this->actingAs($mod)->patch("/mod/teams/{$this->ashimpo->id}", ['name' => 'Team Ashimpo', 'captain_id' => $pleb->id])->assertSessionHasErrors();
 
-        $this->actingAs($mod)->post('/mod/games', ['title' => 'Scrim #1', 'best_of' => 1]);
+        $this->actingAs($mod)->post('/mod/games', ['title' => 'Scrim #1', 'game_title_id' => $this->cs2->id, 'best_of' => 1]);
         $game = Game::first();
 
         $this->actingAs($mod)->post("/mod/games/{$game->id}/toss")->assertSessionHas('status');
@@ -93,7 +97,7 @@ class ScrimsFlowTest extends TestCase
         $this->assertSame('veto', $game->status);
         $this->assertSame(['ban', 'ban', 'ban', 'ban', 'ban', 'ban'], $game->vetoSequence());
 
-        $maps = Map::active()->get();
+        $maps = Map::active()->forTitle($this->cs2->id)->get();
 
         // wrong team / non-captain blocked
         $this->actingAs($capB)->post("/game/{$game->id}/veto", ['map_id' => $maps[0]->id])->assertSessionHas('error');
@@ -130,7 +134,7 @@ class ScrimsFlowTest extends TestCase
     public function test_bo3_sequence_and_mod_actions(): void
     {
         $mod = User::factory()->create(['is_admin' => true]);
-        $game = Game::create(['title' => 'BO3', 'best_of' => 3, 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id, 'veto_starter_id' => $this->mercyless->id]);
+        $game = Game::create(['title' => 'BO3', 'game_title_id' => $this->cs2->id, 'best_of' => 3, 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id, 'veto_starter_id' => $this->mercyless->id]);
         $this->actingAs($mod)->post("/mod/games/{$game->id}/veto/start");
         $game->refresh();
         $this->assertSame(['ban', 'ban', 'pick', 'pick', 'ban', 'ban'], $game->vetoSequence());
@@ -150,5 +154,84 @@ class ScrimsFlowTest extends TestCase
         $this->actingAs($mod)->post("/mod/games/{$game->id}/map", ['random' => 1]);
         $this->assertSame('live', $game->fresh()->status);
         $this->assertCount(1, $game->fresh()->vetoes);
+    }
+
+    public function test_team_names_by_mod_and_captain(): void
+    {
+        $this->assertSame('red', $this->ashimpo->side);
+        $this->assertSame('blue', $this->mercyless->side);
+
+        $mod = User::factory()->create(['is_moderator' => true]);
+        $cap = User::factory()->create(['team_id' => $this->mercyless->id]);
+        $player = User::factory()->create(['team_id' => $this->mercyless->id]);
+
+        $this->actingAs($mod)->patch("/mod/teams/{$this->mercyless->id}", ['name' => 'Blue Bandits', 'captain_id' => $cap->id])
+            ->assertSessionHas('status');
+        $this->assertSame('Blue Bandits', $this->mercyless->fresh()->name);
+
+        // names must be unique
+        $this->actingAs($mod)->patch("/mod/teams/{$this->ashimpo->id}", ['name' => 'Blue Bandits'])->assertSessionHasErrors('name');
+
+        // non-captain cannot rename
+        $this->actingAs($player)->patch('/game/team', ['name' => 'Hijacked'])->assertSessionHas('error');
+        $this->assertSame('Blue Bandits', $this->mercyless->fresh()->name);
+
+        // captain renames own team
+        $this->actingAs($cap)->get('/game')->assertOk()->assertSee('Rename team');
+        $this->actingAs($cap)->patch('/game/team', ['name' => 'Mercy Squad'])->assertSessionHas('status');
+        $this->assertSame('Mercy Squad', $this->mercyless->fresh()->name);
+
+        $this->get('/')->assertSee('Mercy Squad')->assertSee('Team Blue')->assertSee('Team Red');
+        $this->actingAs($mod)->get('/mod')->assertOk()->assertSee('Teams &amp; captains', false);
+    }
+
+    public function test_game_titles_and_title_specific_map_pools(): void
+    {
+        $this->assertSame(['cs2', 'dota2', 'valorant'], GameTitle::orderBy('slug')->pluck('slug')->all());
+        $this->assertFileExists(public_path('images/titles/valorant.svg'));
+
+        $mod = User::factory()->create(['is_moderator' => true]);
+        $valorant = GameTitle::where('slug', 'valorant')->first();
+
+        // mod adds a custom title with an icon
+        $this->actingAs($mod)->post('/mod/titles', [
+            'name' => 'Rainbow Six Siege', 'short' => 'r6', 'color' => '#22aaff',
+            'icon' => UploadedFile::fake()->image('r6.png', 64, 64),
+        ])->assertSessionHas('status');
+        $r6 = GameTitle::where('name', 'Rainbow Six Siege')->first();
+        $this->assertSame('R6', $r6->short);
+        $this->assertStringStartsWith('uploads/titles/', $r6->icon);
+        $this->assertFileExists(public_path($r6->icon));
+
+        // svg uploads rejected
+        $this->actingAs($mod)->post('/mod/titles', ['name' => 'Bad', 'short' => 'B', 'icon' => UploadedFile::fake()->create('x.svg', 1, 'image/svg+xml')])
+            ->assertSessionHasErrors('icon');
+
+        // built-in can't be deleted, custom can
+        $this->actingAs($mod)->delete("/mod/titles/{$valorant->id}")->assertSessionHas('error');
+        $this->actingAs($mod)->delete("/mod/titles/{$r6->id}")->assertSessionHas('status');
+        $this->assertFileDoesNotExist(public_path($r6->icon));
+
+        // host a CS2 game, then switch it to Valorant: veto uses Valorant maps only
+        $this->actingAs($mod)->post('/mod/games', ['title' => 'Val night', 'game_title_id' => $this->cs2->id, 'best_of' => 1]);
+        $game = Game::latest('id')->first();
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/title", ['game_title_id' => $valorant->id])->assertSessionHas('status');
+        $game->refresh();
+        $this->assertSame($valorant->id, $game->game_title_id);
+
+        $game->update(['veto_starter_id' => $this->ashimpo->id]);
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/veto/start");
+        $game->refresh();
+        $this->assertSame(Map::forTitle($valorant->id)->where('is_active', true)->count(), $game->map_pool_size);
+        $this->assertTrue($game->remainingMaps()->every(fn ($m) => $m->game_title_id === $valorant->id));
+
+        // a CS2 map can't be banned in a Valorant game
+        $cs2Map = Map::forTitle($this->cs2->id)->first();
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/veto", ['map_id' => $cs2Map->id])->assertSessionHas('error');
+
+        // pages render with the title
+        $this->actingAs($mod)->get("/mod/games/{$game->id}")->assertOk()->assertSee('Valorant');
+        $this->actingAs($mod)->get('/mod')->assertOk()->assertSee('Dota 2');
+        $this->get('/')->assertSee('Valorant');
     }
 }

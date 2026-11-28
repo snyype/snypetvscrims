@@ -7,10 +7,22 @@
     <div class="page-head">
         <h1><span class="script">Game day</span><span class="block">{{ $user->team->name }}</span></h1>
         <p>
+            <span class="side-chip {{ $user->team->side }}">{{ $user->team->sideLabel() }}</span>
             You're on <b style="color: {{ $user->team->color }}">{{ $user->team->name }}</b>{{ $user->isCaptain() ? ' — you are the captain, so you make the bans and picks.' : '.' }}
             This page updates by itself.
         </p>
     </div>
+
+    @if ($user->isCaptain())
+        <form method="POST" action="{{ route('game.team.rename') }}" class="panel team-edit {{ $user->team->side }}" style="margin-bottom:20px">
+            @csrf @method('PATCH')
+            <h2>Captain: team name <small>everyone sees this on the homepage</small></h2>
+            <div class="form-row">
+                <input type="text" name="name" value="{{ old('name', $user->team->name) }}" required maxlength="40" aria-label="Team name">
+                <button type="submit" class="btn btn-xs {{ $user->team->side === 'red' ? 'btn-red' : 'btn-blue' }}">Rename team</button>
+            </div>
+        </form>
+    @endif
 
     @if (! $game)
         <div class="panel">
@@ -26,7 +38,7 @@
             <div class="game-card">
                 <div class="top">
                     <span class="title">{{ $game->title }}</span>
-                    <span class="form-row"><span class="tag">BO{{ $game->best_of }}</span><span class="tag {{ $game->status }}">{{ $game->statusLabel() }}</span></span>
+                    <span class="form-row">@include('partials.title-badge', ['t' => $game->gameTitle, 'full' => true])<span class="tag">BO{{ $game->best_of }}</span><span class="tag {{ $game->status }}">{{ $game->statusLabel() }}</span></span>
                 </div>
                 <div class="scoreline">
                     <span class="t" style="color: {{ $game->teamA->color }}">{{ $game->teamA->name }}</span>

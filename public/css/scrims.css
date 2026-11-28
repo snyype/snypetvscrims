@@ -453,3 +453,64 @@ label.check input { accent-color: var(--pink); width: 16px; height: 16px; }
     .nav-links a { padding: 6px 8px; font-size: 11px; letter-spacing: .08em; }
     nav .wrap { height: auto; min-height: 64px; flex-wrap: wrap; padding: 8px 0; }
 }
+
+/* ======================================================================
+   Team Red / Team Blue
+   ====================================================================== */
+:root { --red: #ff3b5c; --blue: #3b8bff; }
+
+.roster.red { background: linear-gradient(150deg, rgba(255,59,92,.88), rgba(190,20,60,.7) 55%, rgba(40,6,24,.92)); }
+.roster.blue { background: linear-gradient(210deg, rgba(59,139,255,.85), rgba(40,60,220,.7) 55%, rgba(8,10,48,.92)); }
+
+.side-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: 'Anton', sans-serif; font-size: 13px; letter-spacing: .14em; text-transform: uppercase;
+    padding: 5px 11px; border-radius: 8px; color: #fff; vertical-align: middle;
+}
+.side-chip::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px #fff; }
+.side-chip.red { background: var(--red); box-shadow: 0 6px 18px -6px rgba(255,59,92,.8); }
+.side-chip.blue { background: var(--blue); box-shadow: 0 6px 18px -6px rgba(59,139,255,.8); }
+
+.team-edit { display: grid; gap: 10px; padding: 14px; border-radius: 14px; margin-bottom: 12px; border: 1px solid rgba(255,255,255,.1); }
+.team-edit.red { background: linear-gradient(135deg, rgba(255,59,92,.16), rgba(255,59,92,.04)); border-color: rgba(255,59,92,.45); }
+.team-edit.blue { background: linear-gradient(135deg, rgba(59,139,255,.16), rgba(59,139,255,.04)); border-color: rgba(59,139,255,.45); }
+.team-edit .form-row > input[type=text] { flex: 1 1 160px; }
+.team-edit .side-chip { justify-self: start; }
+
+.btn-red { background: linear-gradient(135deg, #ff5a76, var(--red)); color: #fff; box-shadow: 0 10px 24px -10px rgba(255,59,92,.9); }
+.btn-blue { background: linear-gradient(135deg, #5aa2ff, var(--blue)); color: #fff; box-shadow: 0 10px 24px -10px rgba(59,139,255,.9); }
+
+/* ======================================================================
+   Game titles (CS2 / Valorant / Dota 2 …)
+   ====================================================================== */
+.title-badge {
+    display: inline-flex; align-items: center; gap: 8px; vertical-align: middle;
+    font-weight: 800; font-size: 13px; letter-spacing: .08em; text-transform: uppercase;
+    padding: 4px 10px 4px 5px; border-radius: 999px;
+    background: color-mix(in srgb, var(--tc) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tc) 50%, transparent);
+    color: var(--ink); white-space: nowrap;
+}
+.title-badge img { object-fit: contain; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--tc) 60%, transparent)); }
+.title-fallback { display: grid; place-items: center; border-radius: 6px; background: var(--tc); color: #0b0618; font-size: 12px; }
+
+.titles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.title-card {
+    display: grid; gap: 12px; padding: 16px; border-radius: 14px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--tc) 18%, transparent), rgba(255,255,255,.02));
+    border: 1px solid color-mix(in srgb, var(--tc) 45%, transparent);
+}
+.title-card .head { display: flex; align-items: center; gap: 12px; }
+.title-card .head img, .title-card .head .title-fallback { width: 42px; height: 42px; object-fit: contain; }
+.title-card .head .title-fallback { font-size: 20px; border-radius: 10px; }
+.title-card .head b { font-family: 'Anton', sans-serif; font-weight: 400; font-size: 22px; text-transform: uppercase; display: block; line-height: 1.1; }
+.title-card .head small { color: var(--muted); font-size: 12px; }
+.title-card details summary { cursor: pointer; color: var(--cyan); font-size: 13px; font-weight: 700; }
+.title-card details[open] summary { margin-bottom: 10px; }
+.title-card .form-row input[type=text] { flex: 1 1 120px; }
+input[type=color] { width: 42px; height: 38px; padding: 2px; border-radius: 10px; border: 1px solid rgba(255,255,255,.16); background: rgba(11,6,24,.7); cursor: pointer; }
+input[type=file] { font-size: 13px; color: var(--muted); max-width: 100%; }
+input[type=file]::file-selector-button { font: inherit; font-weight: 700; color: var(--ink); background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); border-radius: 999px; padding: 6px 12px; margin-right: 8px; cursor: pointer; }
+
+.map-group + .map-group { margin-top: 22px; }
+.map-group h3 { display: flex; align-items: center; gap: 10px; }

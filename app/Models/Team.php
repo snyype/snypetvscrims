@@ -8,7 +8,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Team extends Model
 {
-    protected $fillable = ['name', 'slug', 'color', 'captain_id'];
+    protected $fillable = ['name', 'slug', 'side', 'color', 'captain_id'];
+
+    /** "Team Red" / "Team Blue" */
+    public function sideLabel(): string
+    {
+        return 'Team '.ucfirst($this->side);
+    }
 
     public function players(): HasMany
     {

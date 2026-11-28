@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\GameTitle;
 use App\Models\Map;
 use App\Models\Team;
 use App\Models\User;
@@ -17,7 +18,7 @@ class AdminController extends Controller
         return view('admin.index', [
             'users' => User::with('team')->orderByDesc('is_admin')->orderByDesc('is_moderator')->orderBy('name')->get(),
             'teams' => Team::withCount('players')->with('captain')->get(),
-            'maps' => Map::orderByDesc('is_active')->orderBy('name')->get(),
+            'titles' => GameTitle::with(['maps' => fn ($q) => $q->orderByDesc('is_active')->orderBy('name')])->orderByDesc('is_default')->orderBy('name')->get(),
         ]);
     }
 
@@ -46,19 +47,20 @@ class AdminController extends Controller
     public function storeMap(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:60', Rule::unique('maps', 'name')],
+            'game_title_id' => ['required', Rule::exists('game_titles', 'id')],
+            'name' => ['required', 'string', 'max:60', Rule::unique('maps', 'name')->where('game_title_id', $request->input('game_title_id'))],
             'image_url' => ['nullable', 'url', 'max:500'],
         ]);
 
-        Map::create($data + ['is_active' => true]);
+        $map = Map::create($data + ['is_active' => true]);
 
-        return back()->with('status', "Added {$data['name']} to the map pool.");
+        return back()->with('status', "Added {$map->name} to the {$map->gameTitle->name} map pool.");
     }
 
     public function updateMap(Request $request, Map $map): RedirectResponse
     {
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:60', Rule::unique('maps', 'name')->ignore($map->id)],
+            'name' => ['required', 'string', 'max:60', Rule::unique('maps', 'name')->where('game_title_id', $map->game_title_id)->ignore($map->id)],
             'image_url' => ['nullable', 'url', 'max:500'],
             'is_active' => ['sometimes', 'boolean'],
         ]);

@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', function () {
     return view('home', [
         'teams' => Team::with(['players', 'captain'])->orderBy('id')->get(),
-        'game' => Game::current()?->load(['teamA', 'teamB', 'winner', 'vetoes.map']),
+        'game' => Game::current()?->load(['gameTitle', 'teamA', 'teamB', 'winner', 'vetoes.map']),
     ]);
 })->name('home');
 
@@ -29,6 +29,7 @@ Route::middleware('auth')->group(function () {
     Route::middleware('role:player')->group(function () {
         Route::get('/game', [GameController::class, 'show'])->name('game');
         Route::post('/game/{game}/veto', [GameController::class, 'veto'])->name('game.veto');
+        Route::patch('/game/team', [GameController::class, 'renameTeam'])->name('game.team.rename');
     });
 
     // Moderators + admins
@@ -46,7 +47,11 @@ Route::middleware('auth')->group(function () {
         Route::post('/games/{game}/map', [ModController::class, 'setMap'])->name('games.map');
         Route::post('/games/{game}/scores', [ModController::class, 'updateScores'])->name('games.scores');
         Route::post('/games/{game}/winner', [ModController::class, 'setWinner'])->name('games.winner');
-        Route::post('/teams/{team}/captain', [ModController::class, 'setCaptain'])->name('teams.captain');
+        Route::patch('/teams/{team}', [ModController::class, 'updateTeam'])->name('teams.update');
+        Route::post('/games/{game}/title', [ModController::class, 'assignTitle'])->name('games.title');
+        Route::post('/titles', [ModController::class, 'storeTitle'])->name('titles.store');
+        Route::post('/titles/{title}', [ModController::class, 'updateTitle'])->name('titles.update');
+        Route::delete('/titles/{title}', [ModController::class, 'destroyTitle'])->name('titles.destroy');
     });
 
     // Admins
@@ -58,4 +63,3 @@ Route::middleware('auth')->group(function () {
         Route::delete('/maps/{map}', [AdminController::class, 'destroyMap'])->name('maps.destroy');
     });
 });
-

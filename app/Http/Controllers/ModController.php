@@ -3,11 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\Game;
+use App\Models\GameTitle;
 use App\Models\Map;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use RuntimeException;
@@ -17,9 +21,9 @@ class ModController extends Controller
     public function index(): View
     {
         return view('mod.index', [
-            'games' => Game::with(['teamA', 'teamB', 'winner'])->latest('id')->get(),
+            'games' => Game::with(['gameTitle', 'teamA', 'teamB', 'winner'])->latest('id')->get(),
             'teams' => Team::with(['players', 'captain'])->get(),
-            'mapCount' => Map::active()->count(),
+            'titles' => GameTitle::withCount(['maps', 'games'])->orderByDesc('is_default')->orderBy('name')->get(),
         ]);
     }
 
@@ -27,6 +31,7 @@ class ModController extends Controller
     {
         $data = $request->validate([
             'title' => ['required', 'string', 'max:100'],
+            'game_title_id' => ['required', Rule::exists('game_titles', 'id')],
             'best_of' => ['required', Rule::in([1, 3])],
         ]);
 
@@ -42,13 +47,14 @@ class ModController extends Controller
 
     public function show(Game $game): View
     {
-        $game->load(['teamA.players', 'teamB.players', 'teamA.captain', 'teamB.captain', 'tossWinner', 'vetoStarter', 'winner', 'vetoes.map', 'vetoes.team', 'stats']);
+        $game->load(['gameTitle', 'teamA.players', 'teamB.players', 'teamA.captain', 'teamB.captain', 'tossWinner', 'vetoStarter', 'winner', 'vetoes.map', 'vetoes.team', 'stats']);
 
         return view('mod.game', [
             'game' => $game,
             'step' => $game->nextStep(),
             'remaining' => $game->status === 'veto' || $game->status === 'setup' ? $game->remainingMaps() : collect(),
-            'allMaps' => Map::active()->get(),
+            'allMaps' => $game->mapPool()->get(),
+            'titles' => GameTitle::withCount(['maps' => fn ($q) => $q->where('is_active', true)])->orderBy('name')->get(),
             'stats' => $game->stats->keyBy('user_id'),
         ]);
     }
@@ -85,11 +91,11 @@ class ModController extends Controller
     {
         abort_unless($game->status === 'setup', 422);
 
-        $pool = Map::active()->count();
+        $pool = $game->mapPool()->count();
         $min = (int) $game->best_of === 3 ? 3 : 2;
 
         if ($pool < $min) {
-            return back()->with('error', "At least {$min} active maps are needed for a BO{$game->best_of} veto.");
+            return back()->with('error', "At least {$min} active {$game->gameTitle?->name} maps are needed for a BO{$game->best_of} veto. Add maps in /admin.");
         }
         if (! $game->veto_starter_id) {
             return back()->with('error', 'Run the toss (or choose who starts) first.');
@@ -145,11 +151,11 @@ class ModController extends Controller
         ]);
 
         $map = $request->boolean('random') || empty($data['map_id'])
-            ? Map::active()->inRandomOrder()->first()
-            : Map::findOrFail($data['map_id']);
+            ? $game->mapPool()->inRandomOrder()->first()
+            : $game->mapPool()->findOrFail($data['map_id']);
 
         if (! $map) {
-            return back()->with('error', 'No active maps. Add some in /admin.');
+            return back()->with('error', 'No active maps for this game. Add some in /admin.');
         }
 
         $game->vetoes()->delete();
@@ -214,14 +220,121 @@ class ModController extends Controller
         return back()->with('status', $game->winner ? $game->winner->name.' wins!' : 'Winner cleared.');
     }
 
-    public function setCaptain(Request $request, Team $team): RedirectResponse
+    /** Mods/admins: set team name and captain. */
+    public function updateTeam(Request $request, Team $team): RedirectResponse
     {
         $data = $request->validate([
+            'name' => ['required', 'string', 'max:40', Rule::unique('teams', 'name')->ignore($team->id)],
             'captain_id' => ['nullable', Rule::exists('users', 'id')->where('team_id', $team->id)],
         ]);
 
-        $team->update(['captain_id' => $data['captain_id'] ?? null]);
+        $team->update(['name' => trim($data['name']), 'captain_id' => $data['captain_id'] ?? null]);
 
-        return back()->with('status', $team->captain ? "{$team->captain->name} is captain of {$team->name}." : "{$team->name} has no captain now.");
+        return back()->with('status', "{$team->sideLabel()} saved: {$team->name}".($team->captain ? ", captain {$team->captain->name}." : ', no captain.'));
+    }
+
+    /* ---------- Game titles (CS2, Valorant, Dota 2, …) ---------- */
+
+    public function storeTitle(Request $request): RedirectResponse
+    {
+        $data = $this->validateTitle($request);
+
+        $title = GameTitle::create([
+            'name' => $data['name'],
+            'slug' => $this->uniqueSlug($data['name']),
+            'short' => strtoupper($data['short']),
+            'color' => $data['color'] ?? '#ff2e88',
+            'icon' => $request->hasFile('icon') ? $this->storeIcon($request->file('icon'), $data['name']) : null,
+        ]);
+
+        return back()->with('status', "Added {$title->name}. Add its maps in /admin.");
+    }
+
+    public function updateTitle(Request $request, GameTitle $title): RedirectResponse
+    {
+        $data = $this->validateTitle($request, $title);
+
+        $title->fill([
+            'name' => $data['name'],
+            'short' => strtoupper($data['short']),
+            'color' => $data['color'] ?? $title->color,
+        ]);
+
+        if ($request->hasFile('icon')) {
+            $this->deleteUploadedIcon($title->icon);
+            $title->icon = $this->storeIcon($request->file('icon'), $data['name']);
+        }
+
+        $title->save();
+
+        return back()->with('status', "Updated {$title->name}.");
+    }
+
+    public function destroyTitle(GameTitle $title): RedirectResponse
+    {
+        if ($title->is_default) {
+            return back()->with('error', "{$title->name} is a built-in game and can't be deleted.");
+        }
+        if ($title->games()->exists()) {
+            return back()->with('error', "{$title->name} has hosted games — move or delete those first.");
+        }
+
+        $this->deleteUploadedIcon($title->icon);
+        $title->delete(); // its maps are deleted with it
+
+        return back()->with('status', "Deleted {$title->name}.");
+    }
+
+    /** Assign (or change) which title a hosted game is played in. Clears any veto in progress. */
+    public function assignTitle(Request $request, Game $game): RedirectResponse
+    {
+        abort_if($game->status === 'finished', 422, 'Finished games are locked.');
+        $data = $request->validate(['game_title_id' => ['required', Rule::exists('game_titles', 'id')]]);
+
+        if ((int) $data['game_title_id'] !== $game->game_title_id) {
+            $game->vetoes()->delete();
+            $game->update(['game_title_id' => $data['game_title_id'], 'status' => 'setup', 'map_pool_size' => null]);
+        }
+
+        return back()->with('status', "Game set to {$game->gameTitle->name}.");
+    }
+
+    private function validateTitle(Request $request, ?GameTitle $title = null): array
+    {
+        return $request->validate([
+            'name' => ['required', 'string', 'max:60', Rule::unique('game_titles', 'name')->ignore($title?->id)],
+            'short' => ['required', 'string', 'max:12'],
+            'color' => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            // Raster only: SVG uploads could carry scripts.
+            'icon' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp,gif', 'max:1024'],
+        ]);
+    }
+
+    private function uniqueSlug(string $name): string
+    {
+        $base = Str::slug($name) ?: 'game';
+        $slug = $base;
+        for ($i = 2; GameTitle::where('slug', $slug)->exists(); $i++) {
+            $slug = "{$base}-{$i}";
+        }
+
+        return $slug;
+    }
+
+    /** Stored straight under public/ so it works on shared hosting without storage:link. */
+    private function storeIcon(UploadedFile $file, string $name): string
+    {
+        $dir = 'uploads/titles';
+        $filename = Str::slug($name).'-'.Str::random(8).'.'.$file->extension();
+        $file->move(public_path($dir), $filename);
+
+        return "{$dir}/{$filename}";
+    }
+
+    private function deleteUploadedIcon(?string $icon): void
+    {
+        if ($icon && str_starts_with($icon, 'uploads/titles/')) {
+            File::delete(public_path($icon));
+        }
     }
 }

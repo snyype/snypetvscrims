@@ -16,7 +16,7 @@ class GameController extends Controller
     public function show(Request $request): View
     {
         $game = Game::current();
-        $game?->load(['teamA.players', 'teamB.players', 'tossWinner', 'vetoStarter', 'winner', 'vetoes.map', 'vetoes.team', 'stats.user']);
+        $game?->load(['gameTitle', 'teamA.players', 'teamB.players', 'tossWinner', 'vetoStarter', 'winner', 'vetoes.map', 'vetoes.team', 'stats.user']);
 
         $user = $request->user()->load('team');
         $step = $game?->nextStep();
@@ -46,6 +46,26 @@ class GameController extends Controller
         }
 
         return back();
+    }
+
+    /** Captains can rename their own team. */
+    public function renameTeam(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+
+        if (! $user->isCaptain()) {
+            return back()->with('error', 'Only the team captain can rename the team.');
+        }
+
+        $team = $user->team;
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:40', Rule::unique('teams', 'name')->ignore($team->id)],
+        ]);
+
+        $team->update(['name' => trim($data['name'])]);
+        Game::current()?->touch(); // nudges open pages to refresh
+
+        return back()->with('status', "Your team is now called {$team->name}.");
     }
 
     /** Lightweight poll endpoint so open pages refresh when the veto moves on. */

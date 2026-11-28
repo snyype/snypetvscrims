@@ -13,7 +13,7 @@ class Game extends Model
 {
     public const STATUSES = ['setup', 'veto', 'live', 'finished'];
 
-    protected $fillable = ['title', 'best_of', 'status', 'team_a_id', 'team_b_id', 'toss_winner_id', 'veto_starter_id', 'map_pool_size', 'winner_id', 'finished_at'];
+    protected $fillable = ['title', 'game_title_id', 'best_of', 'status', 'team_a_id', 'team_b_id', 'toss_winner_id', 'veto_starter_id', 'map_pool_size', 'winner_id', 'finished_at'];
 
     protected function casts(): array
     {
@@ -22,6 +22,7 @@ class Game extends Model
 
     /* ---------- Relations ---------- */
 
+    public function gameTitle(): BelongsTo { return $this->belongsTo(GameTitle::class); }
     public function teamA(): BelongsTo { return $this->belongsTo(Team::class, 'team_a_id'); }
     public function teamB(): BelongsTo { return $this->belongsTo(Team::class, 'team_b_id'); }
     public function tossWinner(): BelongsTo { return $this->belongsTo(Team::class, 'toss_winner_id'); }
@@ -63,10 +64,16 @@ class Game extends Model
         return $this->vetoes->filter->isPlayed()->values();
     }
 
-    /** Active maps not yet banned / picked in this game. */
+    /** Active maps of this game's title (the map pool). */
+    public function mapPool()
+    {
+        return Map::active()->forTitle($this->game_title_id);
+    }
+
+    /** Active maps of this game's title not yet banned / picked. */
     public function remainingMaps(): Collection
     {
-        return Map::active()->whereNotIn('id', $this->vetoes()->pluck('map_id'))->get();
+        return $this->mapPool()->whereNotIn('id', $this->vetoes()->pluck('map_id'))->get();
     }
 
     /**
