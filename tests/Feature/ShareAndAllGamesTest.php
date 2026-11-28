@@ -65,7 +65,10 @@ class ShareAndAllGamesTest extends TestCase
         auth()->logout();
 
         $home = $this->get('/')->assertOk()->getContent();
-        $this->assertStringContainsString('data-share data-url="'.route('matches.show', $game).'"', $home);
+        $this->assertStringContainsString('data-share data-url="'.e(route('matches.show', ['game' => $game, 's' => MatchCard::version($game)])).'"', $home);
+        // the versioned link still opens the match page, and its preview tags point at the clean URL
+        $this->get(route('matches.show', ['game' => $game, 's' => MatchCard::version($game)]))->assertOk()
+            ->assertSee('<meta property="og:url" content="'.route('matches.show', $game).'">', false);
         $this->assertStringContainsString('data-title="Reds vs Blues — Tonight Cup"', $home);
         $this->assertStringContainsString('twitter.com/intent/tweet', $home);
         $this->assertStringContainsString('wa.me/?text=', $home);

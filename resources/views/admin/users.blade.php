@@ -57,7 +57,7 @@
                                 <tr>
                                     <th>Player</th>
 
-                                    <th>Moderator</th>
+                                    <th><span class="w-full">Moderator</span><span class="w-short">Mod</span></th>
                                     <th>Admin</th>
                                 </tr>
                             </thead>

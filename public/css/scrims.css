@@ -1317,3 +1317,147 @@ html.large-text body { zoom: 1.18; }
 .share-done { text-align: center; font-size: 13px; font-weight: 800; color: #c9ffb3; padding: 6px; }
 .matches-filters { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .page-head .share { vertical-align: middle; }
+
+/* ======================================================================
+   Phones (≤ 680px): no sideways wobble, natural-width buttons, big tap targets,
+   16px form text (stops iPhones zooming in on focus), share menu as a bottom sheet.
+   ====================================================================== */
+@media (max-width: 680px) {
+    html, body { overflow-x: hidden; overflow-x: clip; }
+
+    /* Buttons: natural width again; only the main action of a form/section is full width. */
+    .btn { width: auto; white-space: normal; text-align: center; line-height: 1.2; }
+    .cta-row .btn, .create-teams-actions .btn, .site-actions .btn[type=submit],
+    .ready-side form, .ready-side form .btn, .signup-card .signup form, .signup-card .signup form .btn { width: 100%; }
+    .btn-xs, .btn-sm { min-height: 40px; padding: 9px 14px; }
+    .contact-dev .btn, .footer-contact { max-width: 100%; }
+
+    /* Forms: 16px text so iOS doesn't zoom; comfortable height. */
+    input[type=text], input[type=url], input[type=search], input[type=number], input[type=datetime-local], textarea, select, .cs-trigger, .dz-search, .nav-search input, .search-big input { font-size: 16px; }
+    input[type=text], input[type=url], input[type=search], input[type=datetime-local], .cs-trigger { min-height: 44px; }
+    .form-row > input[type=text], .form-row > input[type=url], .form-row > input[type=search], .form-row > input[type=datetime-local], .form-row > .cs, .form-row > select { flex: 1 1 100%; }
+    .form-row > .btn, .form-row > form { flex: 0 1 auto; }
+    .search-big input { min-width: 0; }
+    .cs-of-pside .cs-trigger { min-height: 36px; font-size: 13px; }
+    label.check { white-space: normal; min-height: 32px; }
+
+    /* Footer */
+    footer { padding-inline: 16px; }
+    .text-size { margin-left: 0; }
+    footer .footer-contact { white-space: normal; }
+
+    /* Share: a bottom sheet instead of a dropdown that could run off the screen. */
+    .share-menu {
+        position: fixed; left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 80vh; overflow-y: auto;
+        padding: 12px; border-radius: 18px; z-index: 1001;
+    }
+    .share-menu > a, .share-menu > button { padding: 13px 12px; font-size: 15px; }
+
+    /* Cards & panels: a little tighter so content gets the width. */
+    .panel { padding: 18px 16px; }
+    .game-card { padding: 16px; }
+    .card-actions { gap: 8px; }
+    .card-actions .share { margin-left: auto; }
+    .scoreline { gap: 10px; }
+    .scoreline .t { font-size: clamp(16px, 5.4vw, 22px); }
+    .page-head { margin-bottom: 18px; }
+    .section-head { margin-bottom: 18px; }
+    .section-head h2 { font-size: clamp(30px, 9vw, 40px); }
+
+    /* Tables scroll inside their box; hint that there is more to the right. */
+    .table-wrap { -webkit-overflow-scrolling: touch; background:
+        linear-gradient(90deg, transparent 85%, rgba(11,6,24,.55)) right / 40px 100% no-repeat local; }
+    table.data { font-size: 13px; }
+    table.data td, table.data th { padding: 9px 7px; }
+
+    /* Header: brand + icons on one row, search below. */
+    .site-nav .wrap { gap: 10px 8px; }
+    .nav-links a { min-height: 34px; display: inline-flex; align-items: center; }
+    .nav-cal { width: 40px; height: 40px; }
+
+    /* Calendar rows, timeline, sign-up cards */
+    .cal-actions .btn { flex: 1 1 auto; }
+    .timeline li { grid-template-columns: 32px 1fr; }
+    .timeline time { grid-column: 2; font-size: 12px; }
+}
+@media (max-width: 680px) {
+    .user-chip button { min-height: 36px; padding: 0 12px; }
+    .details-link { display: inline-flex; align-items: center; min-height: 40px; }
+    .rosters li .player-link, .h2h .player-link, .mini-roster .player-link { display: inline-block; padding: 6px 0; }
+}
+@media (max-width: 680px) {
+    /* Header: [brand ........ 📅 user/sign-in] / [Game Mod Admin] / [search] */
+    .site-nav .brand { order: 1; }
+    .nav-cal { order: 2; margin-left: auto; }
+    .site-nav .nav-right { order: 3; }
+    .site-nav .nav-links { order: 4; flex: 1 1 100%; margin: 0; overflow-x: auto; scrollbar-width: none; }
+    .nav-search { order: 5; }
+    .nav-search { margin-left: 0; }
+
+    /* Score: TEAM  0 : 0  TEAM on one row (names wrap instead of stacking under the score) */
+    .scoreline { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; }
+    .scoreline .t { text-align: right; }
+    .scoreline .t:last-child { text-align: left; }
+    .scoreline .s { font-size: clamp(30px, 10vw, 44px); }
+
+    /* Panel headings with a hint next to them: stack */
+    .panel-head { flex-direction: column; align-items: flex-start; gap: 6px; }
+    .panel h2 { font-size: clamp(22px, 7vw, 28px); }
+
+    /* Team board: columns only as tall as their players */
+    .dz { min-height: 0; }
+    .dz-list { min-height: 56px; }
+    .dz.is-empty .dz-empty { padding: 14px 10px; }
+    .roster-bar { justify-content: stretch; }
+    .roster-bar [data-roster-status] { flex: 1 1 100%; }
+    .roster-bar .btn { flex: 1 1 auto; }
+}
+@media (max-width: 680px) { .scoreline .s { order: 0; } .scoreline .t { flex-basis: auto; } }
+@media (max-width: 680px) {
+    /* Log out as an icon so brand + calendar + account fit on one row (the word stays for screen readers). */
+    .user-chip button { font-size: 0; width: 36px; padding: 0; display: inline-grid; place-items: center; }
+    .user-chip button::before { content: "⏻"; font-size: 16px; line-height: 1; }
+    .site-nav .brand .script { font-size: 26px; }
+    /* Headings with counts: counts on their own line */
+    .panel h2 { flex-wrap: wrap; row-gap: 4px; }
+    .panel h2 small { flex-basis: 100%; margin-left: 0; }
+}
+@media (max-width: 680px) {
+    /* Rows: [brand ..... account] / [Game Mod Admin] / [search ........ 📅] */
+    .site-nav .nav-right { order: 2; margin-left: auto; }
+    .site-nav .nav-links { order: 3; }
+    .nav-search { order: 4; flex: 1 1 calc(100% - 52px); }
+    .nav-cal { order: 5; margin-left: 0; flex: none; }
+}
+@media (max-width: 680px) {
+    /* Map veto: two maps per row so captains see more at once */
+    .veto-board { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px; }
+    .veto-board .map-card { min-height: 96px; padding: 10px; }
+    .veto-board .map-name { font-size: 18px; }
+    .veto-board .map-card .btn { width: 100%; padding: 8px 10px; }
+    /* Achievements: three badges per row */
+    .badges { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .badge-card { padding: 10px 6px; }
+    .b-icon { font-size: 22px; }
+    .b-name { font-size: 12px; }
+    .b-how { font-size: 10.5px; }
+    /* Stat tiles a bit smaller */
+    .stat-tile { padding: 12px 14px; }
+    .stat-tile b { font-size: 28px; }
+}
+@media (max-width: 680px) {
+    /* Admin → Users: name gets the room, tags wrap under it, narrow Mod / Admin columns */
+    .users-table th:nth-child(2), .users-table td:nth-child(2) { width: 78px; }
+    .users-table th:nth-child(3), .users-table td:nth-child(3) { width: 54px; text-align: center; }
+    .users-table th { font-size: 10px; letter-spacing: .08em; }
+    .users-table .who-name { flex-wrap: wrap; row-gap: 2px; }
+    .users-table .who-name .player-link { flex-basis: 100%; }
+    .admin-word { display: none; }
+}
+.w-short { display: none; }
+@media (max-width: 680px) {
+    .w-full { display: none; }
+    .w-short { display: inline; }
+    /* Share bottom sheet: solid, with the page dimmed behind it */
+    .share-menu { background: #160b2c; box-shadow: 0 0 0 100vmax rgba(5, 2, 12, .6), 0 -10px 40px rgba(0,0,0,.6); }
+}
