@@ -6,7 +6,7 @@
 <div class="wrap page">
     <div class="page-head">
         <h1><span class="script">Admin</span><span class="block">Control room</span></h1>
-        <p>Draft registered players onto teams, hand out moderator and admin rights, and manage the map pool. Captains, games and scores live in <a href="{{ route('mod.index') }}" style="color:var(--cyan);font-weight:700">/mod</a>.</p>
+        <p>Draft registered players onto teams, hand out moderator rights, and manage the map pool. Captains, games and scores live in <a href="{{ route('mod.index') }}" style="color:var(--cyan);font-weight:700">/mod</a>.</p>
     </div>
 
     <div class="stack">
@@ -23,7 +23,13 @@
 
         {{-- Users --}}
         <div class="panel">
-            <h2>Registered users <small>{{ $users->count() }} total</small></h2>
+            <div class="panel-head">
+                <h2>Registered users <small><span data-user-count>{{ $users->count() }}</span> total</small></h2>
+                <div class="refresh-ctl">
+                    <label class="check"><input type="checkbox" data-auto-refresh> Auto-refresh (10s)</label>
+                    <span class="hint" data-refresh-status></span>
+                </div>
+            </div>
             @if ($users->isEmpty())
                 <p class="hint">Nobody has registered yet. Users appear here after their first sign-in.</p>
             @else
@@ -36,49 +42,12 @@
                                     <th>Player</th>
                                     <th>Team</th>
                                     <th>Moderator</th>
-                                    <th>Admin</th>
+                                    <th>Admin <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:500" title="Admin rights can only be changed on the server with: php artisan scrims:admin">ⓘ</span></th>
                                 </tr>
                             </thead>
                             <tbody>
                                 @foreach ($users as $u)
-                                    <tr data-user-row="{{ $u->id }}" data-name="{{ $u->name }}">
-                                        <td>
-                                            <div class="who">
-                                                @if ($u->avatar)
-                                                    <img src="{{ $u->avatar }}" alt="" referrerpolicy="no-referrer">
-                                                @else
-                                                    <div class="initial">{{ strtoupper(mb_substr($u->name, 0, 1)) }}</div>
-                                                @endif
-                                                <div>
-                                                    {{ $u->name }}
-                                                    @if ($u->is_admin) <span class="tag admin">Admin</span> @endif
-                                                    @if ($u->is_moderator) <span class="tag mod">Mod</span> @endif
-                                                    @if ($u->team?->captain_id === $u->id) <span class="tag cap">Captain</span> @endif
-                                                    <small>{{ $u->email ?? 'no email' }} · joined {{ $u->created_at->format('M j') }}</small>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td>
-                                            <select name="users[{{ $u->id }}][team_id]" aria-label="Team for {{ $u->name }}" data-field="team"
-                                                    data-original="{{ $u->team_id }}" class="team-select {{ $u->team?->side }}">
-                                                <option value="" data-side="">— No team —</option>
-                                                @foreach ($teams as $team)
-                                                    <option value="{{ $team->id }}" data-side="{{ $team->side }}" @selected($u->team_id === $team->id)>{{ $team->sideLabel() }} · {{ $team->name }}</option>
-                                                @endforeach
-                                            </select>
-                                        </td>
-                                        <td>
-                                            <input type="hidden" name="users[{{ $u->id }}][is_moderator]" value="0">
-                                            <label class="check"><input type="checkbox" name="users[{{ $u->id }}][is_moderator]" value="1" data-field="mod" data-original="{{ (int) $u->is_moderator }}" @checked($u->is_moderator)> Mod</label>
-                                        </td>
-                                        <td>
-                                            <input type="hidden" name="users[{{ $u->id }}][is_admin]" value="{{ auth()->id() === $u->id ? 1 : 0 }}">
-                                            <label class="check" @if (auth()->id() === $u->id) title="You can't remove your own admin rights" @endif>
-                                                <input type="checkbox" name="users[{{ $u->id }}][is_admin]" value="1" data-field="admin" data-original="{{ (int) $u->is_admin }}" @checked($u->is_admin) @disabled(auth()->id() === $u->id)>
-                                                Admin
-                                            </label>
-                                        </td>
-                                    </tr>
+                                    @include('admin._user-row', ['u' => $u])
                                 @endforeach
                             </tbody>
                         </table>
@@ -162,7 +131,8 @@
     const box = form.querySelector('[data-pending]');
     const list = form.querySelector('[data-pending-list]');
     const count = form.querySelector('[data-pending-count]');
-    const rows = [...form.querySelectorAll('[data-user-row]')];
+    const tbody = form.querySelector('tbody');
+    const rowsNow = () => [...form.querySelectorAll('[data-user-row]')];
 
     const teamName = (sel, val) => sel.querySelector(`option[value="${val}"]`)?.textContent.trim() || '— No team —';
     const onOff = v => (v ? 'on' : 'off');
@@ -177,10 +147,8 @@
         const out = [];
         const team = row.querySelector('[data-field="team"]');
         const mod = row.querySelector('[data-field="mod"]');
-        const admin = row.querySelector('[data-field="admin"]');
         if (team.value !== team.dataset.original) out.push(`Team: ${teamName(team, team.dataset.original)} → <b>${teamName(team, team.value)}</b>`);
         if (+mod.checked !== +mod.dataset.original) out.push(`Mod: ${onOff(+mod.dataset.original)} → <b>${onOff(mod.checked)}</b>`);
-        if (!admin.disabled && +admin.checked !== +admin.dataset.original) out.push(`Admin: ${onOff(+admin.dataset.original)} → <b>${onOff(admin.checked)}</b>`);
         return out;
     };
 
@@ -189,7 +157,7 @@
     const render = () => {
         let n = 0;
         list.innerHTML = '';
-        rows.forEach(row => {
+        rowsNow().forEach(row => {
             const changes = changesFor(row);
             row.classList.toggle('changed', changes.length > 0);
             if (!changes.length) return;
@@ -208,17 +176,17 @@
     });
 
     form.querySelector('[data-discard]').addEventListener('click', () => {
-        rows.forEach(row => {
+        rowsNow().forEach(row => {
             const team = row.querySelector('[data-field="team"]');
             team.value = team.dataset.original; tint(team);
-            row.querySelectorAll('input[type=checkbox][data-field]').forEach(cb => { if (!cb.disabled) cb.checked = cb.dataset.original === '1'; });
+            row.querySelectorAll('input[type=checkbox][data-field]').forEach(cb => { cb.checked = cb.dataset.original === '1'; });
         });
         render();
     });
 
     // Only send rows that actually changed.
     form.addEventListener('submit', () => {
-        rows.forEach(row => {
+        rowsNow().forEach(row => {
             if (changesFor(row).length) return;
             row.querySelectorAll('[name^="users["]').forEach(el => el.disabled = true);
         });
@@ -228,6 +196,56 @@
     form.addEventListener('submit', () => form.dataset.submitting = '1');
 
     render();
+
+    /* ---- Auto-refresh: re-fetch only the user rows every 10s, keep rows with unsaved edits ---- */
+    const toggle = document.querySelector('[data-auto-refresh]');
+    const status = document.querySelector('[data-refresh-status]');
+    const counter = document.querySelector('[data-user-count]');
+    const KEY = 'scrims:admin-users-autorefresh';
+    let timer = null;
+
+    const refresh = async () => {
+        if (document.hidden || form.dataset.submitting) return;
+        try {
+            const r = await fetch(@json(route('admin.users.rows')), { headers: { Accept: 'application/json' }, cache: 'no-store' });
+            if (!r.ok) throw new Error(r.status);
+            const data = await r.json();
+            const tpl = document.createElement('template');
+            const seen = new Set();
+            let kept = 0;
+
+            data.rows.forEach(({ id, html }) => {
+                seen.add(String(id));
+                tpl.innerHTML = html.trim();
+                const fresh = tpl.content.firstElementChild;
+                const current = form.querySelector(`[data-user-row="${id}"]`);
+                if (!current) { tbody.appendChild(fresh); return; }
+                if (changesFor(current).length) { kept++; return; }   // don't clobber unsaved edits
+                current.replaceWith(fresh);
+            });
+            rowsNow().forEach(row => {
+                if (!seen.has(row.dataset.userRow) && !changesFor(row).length) row.remove();
+            });
+
+            counter.textContent = data.count;
+            render();
+            status.textContent = `updated ${new Date().toLocaleTimeString()}` + (kept ? ` · ${kept} edited row${kept > 1 ? 's' : ''} kept` : '');
+        } catch (_) {
+            status.textContent = 'refresh failed — retrying';
+        }
+    };
+
+    const setAuto = on => {
+        clearInterval(timer);
+        timer = on ? setInterval(refresh, 10000) : null;
+        status.textContent = on ? 'on' : '';
+        try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (_) {}
+        if (on) refresh();
+    };
+
+    toggle.addEventListener('change', () => setAuto(toggle.checked));
+    try { toggle.checked = localStorage.getItem(KEY) === '1'; } catch (_) {}
+    if (toggle.checked) setAuto(true);
 })();
 </script>
 @endpush

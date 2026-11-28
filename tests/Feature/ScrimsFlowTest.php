@@ -63,6 +63,22 @@ class ScrimsFlowTest extends TestCase
         // admin can't remove own admin, can join a team
         $this->actingAs($admin)->patch('/admin/users', ['users' => [$admin->id => ['team_id' => $this->mercyless->id, 'is_admin' => 0]]]);
         $this->assertTrue($admin->fresh()->is_admin);
+
+        // admin can't make someone else admin, or remove another admin
+        $other = User::factory()->create(['is_admin' => true]);
+        $this->actingAs($admin)->patch('/admin/users', ['users' => [
+            $player->id => ['team_id' => $this->ashimpo->id, 'is_moderator' => 1, 'is_admin' => 1],
+            $other->id => ['team_id' => '', 'is_moderator' => 0, 'is_admin' => 0],
+        ]]);
+        $this->assertFalse($player->fresh()->is_admin);
+        $this->assertTrue($other->fresh()->is_admin);
+        $this->actingAs($admin)->get('/admin')->assertDontSee('name="users['.$player->id.'][is_admin]"', false);
+
+        // only the server command can change admin rights
+        $this->artisan('scrims:admin', ['user' => $player->id])->assertSuccessful();
+        $this->assertTrue($player->fresh()->is_admin);
+        $this->artisan('scrims:admin', ['user' => $player->id, '--revoke' => true])->assertSuccessful();
+        $this->assertFalse($player->fresh()->is_admin);
         $this->assertSame($this->mercyless->id, $admin->fresh()->team_id);
 
         $this->actingAs($admin)->post('/admin/maps', ['game_title_id' => $this->cs2->id, 'name' => 'Aim Botz'])->assertRedirect();
@@ -497,5 +513,28 @@ class ScrimsFlowTest extends TestCase
             ->assertJsonPath('status', 'finished')
             ->assertJsonPath('winner_id', $this->mercyless->id)
             ->assertJsonPath('forfeit_team_id', $this->ashimpo->id);
+    }
+
+    public function test_admin_users_rows_endpoint_for_auto_refresh(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true, 'name' => 'Boss']);
+        $mod = User::factory()->create(['is_moderator' => true]);
+
+        $this->actingAs($admin)->get('/admin')->assertSee('Auto-refresh (10s)');
+
+        $first = $this->actingAs($admin)->getJson('/admin/users/rows')->assertOk()->assertJsonPath('count', 2);
+        $this->assertStringContainsString('data-user-row="'.$admin->id.'"', $first->json('rows.0.html'));
+
+        // a new sign-up shows up on the next refresh
+        $new = User::factory()->create(['name' => 'Newbie', 'team_id' => $this->mercyless->id]);
+        $rows = $this->actingAs($admin)->getJson('/admin/users/rows')->assertJsonPath('count', 3)->json('rows');
+        $html = collect($rows)->firstWhere('id', $new->id)['html'];
+        $this->assertStringContainsString('Newbie', $html);
+        $this->assertStringContainsString('team-select blue', $html);
+
+        // admins only
+        $this->actingAs($mod)->getJson('/admin/users/rows')->assertRedirect('/');
+        auth()->logout();
+        $this->getJson('/admin/users/rows')->assertUnauthorized();
     }
 }

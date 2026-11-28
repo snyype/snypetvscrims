@@ -8,6 +8,7 @@ use App\Models\GameTitle;
 use App\Models\Map;
 use App\Models\Team;
 use App\Models\User;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -19,23 +20,41 @@ class AdminController extends Controller
     public function index(): View
     {
         return view('admin.index', [
-            'users' => User::with('team')->orderByDesc('is_admin')->orderByDesc('is_moderator')->orderBy('name')->get(),
+            'users' => $this->usersQuery()->get(),
             'teams' => Team::withCount('players')->with('captain')->get(),
             'titles' => GameTitle::with(['maps' => fn ($q) => $q->orderByDesc('is_active')->orderBy('name')])->orderByDesc('is_default')->orderBy('name')->get(),
         ]);
     }
 
-    /** Save team / moderator / admin changes for many users at once. */
+    /** Just the users table rows (JSON of rendered HTML) for the 10-second auto-refresh. */
+    public function userRows(): JsonResponse
+    {
+        $users = $this->usersQuery()->get();
+        $teams = Team::all();
+
+        return response()->json([
+            'count' => $users->count(),
+            'rows' => $users->map(fn (User $u) => [
+                'id' => $u->id,
+                'html' => view('admin._user-row', ['u' => $u, 'teams' => $teams])->render(),
+            ])->values(),
+        ])->header('Cache-Control', 'no-store');
+    }
+
+    private function usersQuery()
+    {
+        return User::with('team')->orderByDesc('is_admin')->orderByDesc('is_moderator')->orderBy('name');
+    }
+
+    /** Save team / moderator changes for many users at once. */
     public function updateUsers(Request $request): RedirectResponse
     {
         $data = $request->validate([
             'users' => ['required', 'array'],
             'users.*.team_id' => ['nullable', 'integer', Rule::exists('teams', 'id')],
             'users.*.is_moderator' => ['sometimes', 'boolean'],
-            'users.*.is_admin' => ['sometimes', 'boolean'],
         ]);
 
-        $me = $request->user();
         $saved = [];
 
         foreach (User::whereIn('id', array_keys($data['users']))->get() as $user) {
@@ -43,8 +62,7 @@ class AdminController extends Controller
 
             $user->team_id = $input['team_id'] ?? null;
             $user->is_moderator = (bool) ($input['is_moderator'] ?? false);
-            // An admin can't strip their own admin rights (avoids locking everyone out).
-            $user->is_admin = $user->is($me) ? true : (bool) ($input['is_admin'] ?? false);
+            // Admin rights are never changed from the web UI — only via `php artisan scrims:admin` on the server.
 
             if ($user->isDirty()) {
                 $user->save();

@@ -708,3 +708,8 @@ table.lb tr.me td { background: rgba(34,211,255,.08); }
 .pending .pc-name { font-weight: 800; }
 .pending .pc-what { color: var(--muted); }
 .pending .pc-what b { color: var(--ink); }
+
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.panel-head h2 { margin-bottom: 0; }
+.refresh-ctl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.refresh-ctl .hint { font-size: 12px; }

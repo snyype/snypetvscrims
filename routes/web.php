@@ -69,6 +69,7 @@ Route::middleware('auth')->group(function () {
     Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
         Route::get('/', [AdminController::class, 'index'])->name('index');
         Route::patch('/users', [AdminController::class, 'updateUsers'])->name('users.bulk');
+        Route::get('/users/rows', [AdminController::class, 'userRows'])->name('users.rows');
         Route::post('/maps', [AdminController::class, 'storeMap'])->name('maps.store');
         Route::post('/games/{game}/streams', [AdminController::class, 'storeStream'])->name('streams.store');
         Route::post('/games/{game}/checkin', [AdminController::class, 'startCheckin'])->name('checkin.start');
