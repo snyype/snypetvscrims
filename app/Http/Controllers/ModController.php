@@ -33,6 +33,7 @@ class ModController extends Controller
             'title' => ['required', 'string', 'max:100'],
             'game_title_id' => ['required', Rule::exists('game_titles', 'id')],
             'best_of' => ['required', Rule::in([1, 3])],
+            'scheduled_at' => ['nullable', 'date'],
         ]);
 
         $teams = Team::orderBy('id')->take(2)->pluck('id');
@@ -47,7 +48,7 @@ class ModController extends Controller
 
     public function show(Game $game): View
     {
-        $game->load(['gameTitle', 'teamA.players', 'teamB.players', 'teamA.captain', 'teamB.captain', 'tossWinner', 'vetoStarter', 'winner', 'vetoes.map', 'vetoes.team', 'stats']);
+        $game->load(['gameTitle', 'streams', 'teamA.players', 'teamB.players', 'teamA.captain', 'teamB.captain', 'tossWinner', 'vetoStarter', 'winner', 'vetoes.map', 'vetoes.team', 'stats']);
 
         return view('mod.game', [
             'game' => $game,
@@ -57,6 +58,17 @@ class ModController extends Controller
             'titles' => GameTitle::withCount(['maps' => fn ($q) => $q->where('is_active', true)])->orderBy('name')->get(),
             'stats' => $game->stats->keyBy('user_id'),
         ]);
+    }
+
+    /** Set or clear when the game starts (app timezone). */
+    public function schedule(Request $request, Game $game): RedirectResponse
+    {
+        $data = $request->validate(['scheduled_at' => ['nullable', 'date']]);
+        $game->update(['scheduled_at' => $request->boolean('clear') ? null : ($data['scheduled_at'] ?? null)]);
+
+        return back()->with('status', $game->scheduled_at
+            ? 'Start time set to '.$game->scheduled_at->format('D, M j · g:i A').'.'
+            : 'Start time cleared.');
     }
 
     public function destroyGame(Game $game): RedirectResponse

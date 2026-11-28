@@ -5,7 +5,7 @@
 @section('content')
 <div class="wrap page">
     <div class="page-head">
-        <h1><span class="script">Game day</span><span class="block">{{ $user->team->name }}</span></h1>
+        <h1><span class="script">Game day</span><span @class(['block', 'long' => mb_strlen($user->team->name) > 22])>{{ $user->team->name }}</span></h1>
         <p>
             <span class="side-chip {{ $user->team->side }}">{{ $user->team->sideLabel() }}</span>
             You're on <b style="color: {{ $user->team->color }}">{{ $user->team->name }}</b>{{ $user->isCaptain() ? ' — you are the captain, so you make the bans and picks.' : '.' }}
@@ -51,6 +51,7 @@
                 @if ($game->winner)
                     <p style="text-align:center; font-weight:800; font-size:18px">🏆 {{ $game->winner->name }} wins</p>
                 @endif
+                @include('partials.game-meta', ['game' => $game])
             </div>
 
             @if ($game->status === 'setup')

@@ -64,8 +64,8 @@ class ScrimsFlowTest extends TestCase
         $this->assertTrue($admin->fresh()->is_admin);
         $this->assertSame($this->mercyless->id, $admin->fresh()->team_id);
 
-        $this->actingAs($admin)->post('/admin/maps', ['game_title_id' => $this->cs2->id, 'name' => 'Overpass'])->assertRedirect();
-        $this->assertDatabaseHas('maps', ['name' => 'Overpass', 'is_active' => true, 'game_title_id' => $this->cs2->id]);
+        $this->actingAs($admin)->post('/admin/maps', ['game_title_id' => $this->cs2->id, 'name' => 'Aim Botz'])->assertRedirect();
+        $this->assertDatabaseHas('maps', ['name' => 'Aim Botz', 'is_active' => true, 'game_title_id' => $this->cs2->id]);
 
         $this->get('/')->assertOk()->assertSee($player->name)->assertSee('Team Ashimpo')->assertSee('Team Mercyless');
     }
@@ -233,5 +233,71 @@ class ScrimsFlowTest extends TestCase
         $this->actingAs($mod)->get("/mod/games/{$game->id}")->assertOk()->assertSee('Valorant');
         $this->actingAs($mod)->get('/mod')->assertOk()->assertSee('Dota 2');
         $this->get('/')->assertSee('Valorant');
+    }
+
+    public function test_admin_manages_stream_links_and_homepage_only_shows_them_when_set(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        $mod = User::factory()->create(['is_moderator' => true]);
+        $game = Game::create(['title' => 'Stream night', 'game_title_id' => $this->cs2->id, 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id]);
+
+        // no streams -> no watch buttons
+        $this->get('/')->assertOk()->assertDontSee('Watch:')->assertDontSee('watch it live');
+
+        // mods can't add streams
+        $this->actingAs($mod)->post("/admin/games/{$game->id}/streams", ['url' => 'https://kick.com/mercylesscs'])->assertRedirect('/');
+        $this->assertSame(0, $game->streams()->count());
+
+        // admin adds several; platform detected from URL
+        foreach (['https://www.youtube.com/watch?v=k1i0mEw8xAU', 'https://kick.com/mercylesscs', 'https://www.twitch.tv/snypetv', 'https://example.com/live'] as $url) {
+            $this->actingAs($admin)->post("/admin/games/{$game->id}/streams", ['url' => $url])->assertSessionHas('status');
+        }
+        $this->assertSame(['youtube', 'kick', 'twitch', 'other'], $game->streams()->pluck('platform')->all());
+
+        // only http(s)
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/streams", ['url' => 'javascript:alert(1)'])->assertSessionHasErrors('url');
+
+        $home = $this->get('/');
+        $home->assertSee('Watch:')->assertSee('kick.com/mercylesscs')->assertSee('twitch.tv/snypetv')
+            ->assertSee('Live on YouTube, Kick, Twitch &amp; Stream', false);
+        // not in the header nav
+        $nav = substr($home->getContent(), strpos($home->getContent(), '<nav>'), strpos($home->getContent(), '</nav>') - strpos($home->getContent(), '<nav>'));
+        $this->assertStringNotContainsString('kick.com', $nav);
+
+        // shown on the player game page too
+        $player = User::factory()->create(['team_id' => $this->ashimpo->id]);
+        $this->actingAs($player)->get('/game')->assertSee('kick.com/mercylesscs');
+        auth()->logout();
+
+        $this->actingAs($mod)->get("/mod/games/{$game->id}")->assertOk()->assertSee('twitch.tv/snypetv')->assertDontSee('Add stream link');
+        $this->actingAs($admin)->get("/mod/games/{$game->id}")->assertOk()->assertSee('Add stream link');
+
+        // removing all hides them again
+        foreach ($game->streams as $stream) {
+            $this->actingAs($admin)->delete("/admin/streams/{$stream->id}")->assertSessionHas('status');
+        }
+        auth()->logout();
+        $this->get('/')->assertDontSee('Watch:');
+    }
+
+    public function test_mod_sets_and_clears_start_time(): void
+    {
+        $mod = User::factory()->create(['is_moderator' => true]);
+
+        $this->actingAs($mod)->post('/mod/games', ['title' => 'Timed', 'game_title_id' => $this->cs2->id, 'best_of' => 1, 'scheduled_at' => '2026-12-05T20:30']);
+        $game = Game::latest('id')->first();
+        $this->assertSame('2026-12-05 20:30', $game->scheduled_at->format('Y-m-d H:i'));
+
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/schedule", ['scheduled_at' => '2026-12-06T18:00'])->assertSessionHas('status');
+        $this->assertSame('2026-12-06 18:00', $game->fresh()->scheduled_at->format('Y-m-d H:i'));
+
+        auth()->logout();
+        $this->get('/')->assertSee('Sun, Dec 6 · 6:00 PM', false)->assertSee('data-countdown', false);
+
+        $plain = User::factory()->create();
+        $this->actingAs($plain)->post("/mod/games/{$game->id}/schedule", ['scheduled_at' => '2026-12-07T18:00'])->assertRedirect('/');
+
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/schedule", ['clear' => 1]);
+        $this->assertNull($game->fresh()->scheduled_at);
     }
 }

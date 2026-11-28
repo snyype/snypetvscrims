@@ -41,8 +41,6 @@
             @endauth
 
             <div class="nav-right">
-                <a href="{{ $links['kick'] }}" target="_blank" rel="noopener" class="btn btn-kick btn-sm">● Kick</a>
-                <a href="{{ $links['youtube'] }}" target="_blank" rel="noopener" class="btn btn-yt btn-sm">{!! $icons['youtube'] !!} YouTube</a>
                 @auth
                     <div class="user-chip">
                         @if ($me->avatar)

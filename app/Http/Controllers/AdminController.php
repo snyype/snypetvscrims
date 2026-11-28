@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Game;
+use App\Models\GameStream;
 use App\Models\GameTitle;
 use App\Models\Map;
 use App\Models\Team;
@@ -42,6 +44,35 @@ class AdminController extends Controller
         Team::where('captain_id', $user->id)->where('id', '!=', $user->team_id ?? 0)->update(['captain_id' => null]);
 
         return back()->with('status', "Saved {$user->name}.");
+    }
+
+    /* ---------- Where a hosted game is streamed ---------- */
+
+    public function storeStream(Request $request, Game $game): RedirectResponse
+    {
+        $data = $request->validate([
+            'url' => ['required', 'url:http,https', 'max:500'],
+            'label' => ['nullable', 'string', 'max:60'],
+        ]);
+
+        if ($game->streams()->count() >= 8) {
+            return back()->with('error', 'A game can have at most 8 stream links.');
+        }
+
+        $stream = $game->streams()->create([
+            'url' => $data['url'],
+            'label' => $data['label'] ?? null,
+            'platform' => GameStream::detectPlatform($data['url']),
+        ]);
+
+        return back()->with('status', "Added {$stream->platformName()} stream.");
+    }
+
+    public function destroyStream(GameStream $stream): RedirectResponse
+    {
+        $stream->delete();
+
+        return back()->with('status', 'Stream link removed.');
     }
 
     public function storeMap(Request $request): RedirectResponse

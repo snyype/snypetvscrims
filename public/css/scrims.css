@@ -514,3 +514,101 @@ input[type=file]::file-selector-button { font: inherit; font-weight: 700; color:
 
 .map-group + .map-group { margin-top: 22px; }
 .map-group h3 { display: flex; align-items: center; gap: 10px; }
+
+/* ---------- Stream links ---------- */
+.btn-twitch { background: #9146ff; color: #fff; box-shadow: 0 10px 30px -10px rgba(145,70,255,.8); }
+.btn-twitch:hover { box-shadow: 0 16px 40px -10px rgba(145,70,255,.9); }
+.btn-kick svg { color: var(--kick); }
+.stream-link { font-weight: 700; }
+.stream-link.kick { color: var(--kick); }
+.stream-link.youtube { color: #ff4d6d; }
+.stream-link.twitch { color: #b38cff; }
+.stream-link.other { color: var(--cyan); }
+@media (max-width: 680px) {
+    .nav-right .stream-btn { display: none; }
+}
+
+/* ---------- Start time + streams on game cards ---------- */
+.game-meta { display: grid; gap: 12px; justify-items: center; text-align: center; padding-top: 4px; border-top: 1px dashed rgba(255,255,255,.12); margin-top: 2px; }
+.game-meta .when { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; font-weight: 700; padding-top: 10px; }
+.game-meta .countdown { font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--cyan); padding: 4px 10px; border-radius: 999px; background: rgba(34,211,255,.12); border: 1px solid rgba(34,211,255,.35); }
+.game-meta .countdown:empty { display: none; }
+.game-meta .countdown.soon { color: #ffd9a0; background: rgba(255,179,71,.15); border-color: rgba(255,179,71,.5); }
+.game-meta .watch { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.game-meta .watch .btn { width: auto; }
+input[type=datetime-local] { font: inherit; font-size: 14px; color: var(--ink); background: rgba(11,6,24,.7); border: 1px solid rgba(255,255,255,.16); border-radius: 10px; padding: 8px 10px; color-scheme: dark; max-width: 100%; }
+
+/* ---------- Long names: keep headings, badges, tables and forms inside their boxes ---------- */
+.page-head > * { min-width: 0; }
+.page-head h1 { max-width: 100%; }
+.page-head h1 .block { line-height: 1; overflow-wrap: anywhere; padding-bottom: .06em; }
+.page-head h1 .block.long {
+    font-size: clamp(26px, 3.6vw, 44px);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.page-head .form-row { max-width: 100%; }
+
+.title-badge { max-width: 100%; min-width: 0; }
+.title-badge > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+
+.title-card .head > div { min-width: 0; }
+.title-card .head b {
+    font-size: 20px; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.title-card .head small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+table.data td.clip { max-width: 280px; }
+table.data td.clip > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+select { max-width: 100%; text-overflow: ellipsis; }
+.form-row > select { min-width: 0; flex: 0 1 auto; }
+.grid-2 > *, .grid-3 > *, .stack > * { min-width: 0; }
+.panel { overflow-wrap: anywhere; }
+
+.scoreline { flex-wrap: wrap; text-align: center; gap: 6px 18px; }
+.scoreline .t { overflow-wrap: anywhere; }
+.game-card .title { overflow-wrap: anywhere; min-width: 0; }
+
+@media (max-width: 680px) {
+    .scoreline .t { font-size: 18px; flex-basis: 100%; }
+    .scoreline .s { order: -1; flex-basis: 100%; }
+    .page-head h1 .block.long { font-size: 26px; }
+}
+
+/* ---------- Dropdowns: custom chevron, consistent height, neon focus ---------- */
+select {
+    -webkit-appearance: none; -moz-appearance: none; appearance: none;
+    color-scheme: dark;
+    height: 40px; line-height: 1.2;
+    padding: 0 40px 0 14px;
+    min-width: 150px;
+    font-weight: 600;
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,.16);
+    background-color: rgba(11,6,24,.75);
+    background-image:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff2e88' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"),
+        linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,0));
+    background-repeat: no-repeat, no-repeat;
+    background-position: right 12px center, 0 0;
+    background-size: 16px 16px, 100% 100%;
+    cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+}
+select:hover:not(:disabled) { border-color: rgba(255,46,136,.55); background-color: rgba(30,14,52,.85); }
+select:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(34,211,255,.22); }
+select:disabled { opacity: .45; cursor: not-allowed; }
+select option, select optgroup { background: #160b2c; color: var(--ink); font-weight: 500; }
+select option:checked { background: #3a1458; }
+select option:disabled { color: var(--muted); }
+
+/* Team dropdown in the admin users table: tint by the selected team */
+select.team-select { min-width: 190px; }
+select.team-select.red { border-color: rgba(255,59,92,.6); background-color: rgba(255,59,92,.12); }
+select.team-select.blue { border-color: rgba(59,139,255,.6); background-color: rgba(59,139,255,.12); }
+
+/* Keep text inputs the same height as dropdowns when side by side */
+.form-row > input[type=text], .form-row > input[type=url], .form-row > input[type=datetime-local] { height: 40px; }
+table.data select { height: 38px; }

@@ -10,7 +10,7 @@
 @endphp
 <div class="wrap page">
     <div class="page-head">
-        <h1><span class="script">Game #{{ $game->id }}</span><span class="block">{{ $game->title }}</span></h1>
+        <h1><span class="script">Game #{{ $game->id }}</span><span @class(['block', 'long' => mb_strlen($game->title) > 22]) title="{{ $game->title }}">{{ $game->title }}</span></h1>
         <div class="form-row">
             @include('partials.title-badge', ['t' => $game->gameTitle, 'full' => true])
             <span class="tag {{ $game->status }}">{{ $game->statusLabel() }}</span>
@@ -32,6 +32,16 @@
                 <b>{{ $game->teamB->captain?->name ?? 'none' }}</b>
                 · <a href="{{ route('mod.index') }}#captains" style="color:var(--cyan)">rename teams / change captains</a>
             </p>
+            @include('partials.game-meta', ['game' => $game])
+            <form method="POST" action="{{ route('mod.games.schedule', $game) }}" class="form-row" style="justify-content:center">
+                @csrf
+                <label class="check" for="scheduled_at">🕒 Start time ({{ config('app.timezone') }})</label>
+                <input type="datetime-local" id="scheduled_at" name="scheduled_at" value="{{ $game->scheduled_at?->format('Y-m-d\TH:i') }}">
+                <button type="submit" class="btn btn-primary btn-xs">Save time</button>
+                @if ($game->scheduled_at)
+                    <button type="submit" name="clear" value="1" class="btn btn-ghost btn-xs">Clear</button>
+                @endif
+            </form>
         </div>
 
         <div class="grid-2">
@@ -118,6 +128,48 @@
                     @endif
                 @endif
             </div>
+        </div>
+
+        {{-- Streams --}}
+        <div class="panel">
+            <h2>📺 Streams <small>shown on the homepage while this is the current game</small></h2>
+            @if ($game->streams->isEmpty())
+                <p class="hint">No stream links yet{{ auth()->user()->is_admin ? '' : ' — an admin can add them' }}. With none, the homepage hides its watch buttons.</p>
+            @else
+                <div class="table-wrap">
+                    <table class="data">
+                        <thead><tr><th>Platform</th><th>Link</th><th>Label</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach ($game->streams as $s)
+                                <tr>
+                                    <td>@include('partials.stream-button', ['s' => $s, 'sm' => true])</td>
+                                    <td><a href="{{ $s->url }}" target="_blank" rel="noopener" style="color:var(--cyan); word-break:break-all">{{ $s->url }}</a></td>
+                                    <td>{{ $s->label ?? '—' }}</td>
+                                    <td>
+                                        @if (auth()->user()->is_admin)
+                                            <form method="POST" action="{{ route('admin.streams.destroy', $s) }}" onsubmit="return confirm('Remove this stream link?')">
+                                                @csrf @method('DELETE')
+                                                <button type="submit" class="btn btn-danger btn-xs">Remove</button>
+                                            </form>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+
+            @if (auth()->user()->is_admin)
+                <h3>Add stream link</h3>
+                <form method="POST" action="{{ route('admin.streams.store', $game) }}" class="form-row">
+                    @csrf
+                    <input type="url" name="url" placeholder="https://www.youtube.com/watch?v=… · https://kick.com/… · https://twitch.tv/…" required maxlength="500" value="{{ old('url') }}" style="flex: 3 1 320px">
+                    <input type="text" name="label" placeholder="Label (optional)" maxlength="60" value="{{ old('label') }}" style="flex: 1 1 140px">
+                    <button type="submit" class="btn btn-primary btn-xs">+ Add</button>
+                </form>
+                <p class="hint" style="margin-top:8px">YouTube, Kick and Twitch are detected from the link; anything else shows as a generic stream.</p>
+            @endif
         </div>
 
         {{-- Veto board --}}

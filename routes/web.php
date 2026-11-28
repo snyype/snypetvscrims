@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', function () {
     return view('home', [
         'teams' => Team::with(['players', 'captain'])->orderBy('id')->get(),
-        'game' => Game::current()?->load(['gameTitle', 'teamA', 'teamB', 'winner', 'vetoes.map']),
+        'game' => Game::current()?->load(['gameTitle', 'streams', 'teamA', 'teamB', 'winner', 'vetoes.map']),
     ]);
 })->name('home');
 
@@ -49,6 +49,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/games/{game}/winner', [ModController::class, 'setWinner'])->name('games.winner');
         Route::patch('/teams/{team}', [ModController::class, 'updateTeam'])->name('teams.update');
         Route::post('/games/{game}/title', [ModController::class, 'assignTitle'])->name('games.title');
+        Route::post('/games/{game}/schedule', [ModController::class, 'schedule'])->name('games.schedule');
         Route::post('/titles', [ModController::class, 'storeTitle'])->name('titles.store');
         Route::post('/titles/{title}', [ModController::class, 'updateTitle'])->name('titles.update');
         Route::delete('/titles/{title}', [ModController::class, 'destroyTitle'])->name('titles.destroy');
@@ -59,6 +60,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/', [AdminController::class, 'index'])->name('index');
         Route::patch('/users/{user}', [AdminController::class, 'updateUser'])->name('users.update');
         Route::post('/maps', [AdminController::class, 'storeMap'])->name('maps.store');
+        Route::post('/games/{game}/streams', [AdminController::class, 'storeStream'])->name('streams.store');
+        Route::delete('/streams/{stream}', [AdminController::class, 'destroyStream'])->name('streams.destroy');
         Route::patch('/maps/{map}', [AdminController::class, 'updateMap'])->name('maps.update');
         Route::delete('/maps/{map}', [AdminController::class, 'destroyMap'])->name('maps.destroy');
     });

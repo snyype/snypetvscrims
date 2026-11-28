@@ -13,11 +13,11 @@ class Game extends Model
 {
     public const STATUSES = ['setup', 'veto', 'live', 'finished'];
 
-    protected $fillable = ['title', 'game_title_id', 'best_of', 'status', 'team_a_id', 'team_b_id', 'toss_winner_id', 'veto_starter_id', 'map_pool_size', 'winner_id', 'finished_at'];
+    protected $fillable = ['title', 'game_title_id', 'best_of', 'status', 'team_a_id', 'team_b_id', 'toss_winner_id', 'veto_starter_id', 'map_pool_size', 'scheduled_at', 'winner_id', 'finished_at'];
 
     protected function casts(): array
     {
-        return ['finished_at' => 'datetime'];
+        return ['finished_at' => 'datetime', 'scheduled_at' => 'datetime'];
     }
 
     /* ---------- Relations ---------- */
@@ -32,6 +32,11 @@ class Game extends Model
     public function vetoes(): HasMany
     {
         return $this->hasMany(GameMap::class)->orderBy('position');
+    }
+
+    public function streams(): HasMany
+    {
+        return $this->hasMany(GameStream::class)->orderBy('id');
     }
 
     public function stats(): HasMany

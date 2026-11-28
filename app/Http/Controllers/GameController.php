@@ -16,7 +16,7 @@ class GameController extends Controller
     public function show(Request $request): View
     {
         $game = Game::current();
-        $game?->load(['gameTitle', 'teamA.players', 'teamB.players', 'tossWinner', 'vetoStarter', 'winner', 'vetoes.map', 'vetoes.team', 'stats.user']);
+        $game?->load(['gameTitle', 'streams', 'teamA.players', 'teamB.players', 'tossWinner', 'vetoStarter', 'winner', 'vetoes.map', 'vetoes.team', 'stats.user']);
 
         $user = $request->user()->load('team');
         $step = $game?->nextStep();

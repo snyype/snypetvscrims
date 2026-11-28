@@ -59,10 +59,10 @@
                                         </div>
                                     </td>
                                     <td>
-                                        <select name="team_id" form="u{{ $u->id }}" aria-label="Team for {{ $u->name }}">
+                                        <select name="team_id" form="u{{ $u->id }}" aria-label="Team for {{ $u->name }}" class="team-select {{ $u->team?->side }}" data-sides='@json($teams->pluck("side", "id"))' onchange="this.classList.remove('red','blue'); const s=JSON.parse(this.dataset.sides)[this.value]; if (s) this.classList.add(s)">
                                             <option value="">— No team —</option>
                                             @foreach ($teams as $team)
-                                                <option value="{{ $team->id }}" @selected($u->team_id === $team->id)>{{ $team->name }}</option>
+                                                <option value="{{ $team->id }}" @selected($u->team_id === $team->id)>{{ $team->sideLabel() }} · {{ $team->name }}</option>
                                             @endforeach
                                         </select>
                                     </td>

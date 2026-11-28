@@ -5,6 +5,7 @@
 @section('content')
     @php
         $me = auth()->user();
+        $streams = $game?->streams ?? collect();
         $red = $teams->firstWhere('side', 'red');
         $blue = $teams->firstWhere('side', 'blue');
     @endphp
@@ -12,7 +13,7 @@
     <main class="wrap">
         <div class="hero">
             <div class="hero-copy">
-                <span class="eyebrow"><span class="dot"></span> Counter-Strike 2 · Scrim night</span>
+                <span class="eyebrow"><span class="dot"></span> {{ $game?->gameTitle?->name ?? 'Counter-Strike 2' }} · Scrim night</span>
                 <h1>
                     <span class="script">Welcome to</span>
                     <span class="block">the Scrims</span>
@@ -38,8 +39,6 @@
                 @else
                     <div class="cta-row">
                         <a href="{{ route('sso.redirect') }}" class="btn btn-discord">{!! $icons['discord'] !!} Register as a player with Discord</a>
-                        <a href="{{ $links['kick'] }}" target="_blank" rel="noopener" class="btn btn-ghost">Watch on Kick</a>
-                        <a href="{{ $links['youtube'] }}" target="_blank" rel="noopener" class="btn btn-yt">{!! $icons['youtube'] !!} Watch on YouTube</a>
                     </div>
                     <p class="sso-note">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
@@ -50,7 +49,9 @@
 
             <div class="poster">
                 <div class="poster-frame">
-                    <span class="poster-tag"><span class="dot"></span> Live on Kick &amp; YouTube</span>
+                    @if ($streams->isNotEmpty())
+                        <span class="poster-tag"><span class="dot"></span> Live on {{ $streams->map->platformName()->unique()->join(', ', ' & ') }}</span>
+                    @endif
                     <img src="{{ asset('images/ashim-vs-mercy.webp') }}" width="1672" height="941"
                          alt="Ashim (Terrorist) versus Mercy (Counter Terrorist) — Counter-Strike 2 live stream poster">
                 </div>
@@ -61,7 +62,7 @@
     <div class="ticker" aria-hidden="true">
         <div>
             @for ($i = 0; $i < 2; $i++)
-                <span>{{ $red?->name }} <i>vs</i> {{ $blue?->name }}</span><span>★</span><span>Counter-Strike 2</span><span>★</span><span>Scrim night</span><span>★</span><span>Live on Kick</span><span>★</span><span>Watch on YouTube</span><span>★</span><span>Register now</span><span>★</span>
+                <span>{{ $red?->name }} <i>vs</i> {{ $blue?->name }}</span><span>★</span><span>{{ $game?->gameTitle?->name ?? 'Scrim night' }}</span><span>★</span><span>Scrim night</span><span>★</span>@foreach ($streams->map->platformName()->unique() as $p)<span>Live on {{ $p }}</span><span>★</span>@endforeach<span>Register now</span><span>★</span>
             @endfor
         </div>
     </div>
@@ -135,6 +136,7 @@
                     @if ($game->winner)
                         <p style="text-align:center; font-weight:700;">🏆 {{ $game->winner->name }} wins</p>
                     @endif
+                    @include('partials.game-meta', ['game' => $game])
                 </div>
             </section>
         @endif
@@ -160,17 +162,24 @@
             </div>
         </section>
 
-        <section>
-            <div class="live">
-                <div>
-                    <h3>Can't play? Watch it live.</h3>
-                    <p>Streaming on <a href="{{ $links['kick'] }}" target="_blank" rel="noopener">kick.com/mercylesscs</a> and <a class="yt" href="{{ $links['youtube'] }}" target="_blank" rel="noopener">YouTube</a></p>
+        @if ($streams->isNotEmpty())
+            <section>
+                <div class="live">
+                    <div>
+                        <h3>Can't play? Watch it live.</h3>
+                        <p>Streaming on
+                            @foreach ($streams as $s)
+                                <a href="{{ $s->url }}" target="_blank" rel="noopener" class="stream-link {{ $s->platform }}">{{ $s->label ?: $s->shortUrl() }}</a>{{ $loop->remaining > 1 ? ',' : ($loop->remaining === 1 ? ' and' : '') }}
+                            @endforeach
+                        </p>
+                    </div>
+                    <div class="live-actions">
+                        @foreach ($streams as $s)
+                            @include('partials.stream-button', ['s' => $s])
+                        @endforeach
+                    </div>
                 </div>
-                <div class="live-actions">
-                    <a href="{{ $links['kick'] }}" target="_blank" rel="noopener" class="btn btn-kick">● Kick</a>
-                    <a href="{{ $links['youtube'] }}" target="_blank" rel="noopener" class="btn btn-yt">{!! $icons['youtube'] !!} YouTube</a>
-                </div>
-            </div>
-        </section>
+            </section>
+        @endif
     </div>
 @endsection

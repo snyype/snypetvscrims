@@ -25,6 +25,7 @@
                         <option value="1">BO1</option>
                         <option value="3">BO3</option>
                     </select>
+                    <input type="datetime-local" name="scheduled_at" value="{{ old('scheduled_at') }}" aria-label="Start time ({{ config('app.timezone') }})" title="Start time ({{ config('app.timezone') }}, optional)">
                     <button type="submit" class="btn btn-primary btn-xs">Create</button>
                 </form>
                 <p class="hint" style="margin-top:12px">{{ $teams->pluck('name')->join(' vs ') }}. BO1: teams ban until one map is left. BO3: ban, ban, pick, pick, then ban down to a decider.</p>
@@ -115,17 +116,17 @@
             @else
                 <div class="table-wrap">
                     <table class="data">
-                        <thead><tr><th>#</th><th>Title</th><th>Game</th><th>Format</th><th>Status</th><th>Winner</th><th>Created</th><th></th></tr></thead>
+                        <thead><tr><th>#</th><th>Title</th><th>Game</th><th>Format</th><th>Status</th><th>Winner</th><th>Starts</th><th></th></tr></thead>
                         <tbody>
                             @foreach ($games as $g)
                                 <tr>
                                     <td>{{ $g->id }}</td>
-                                    <td><b>{{ $g->title }}</b></td>
+                                    <td class="clip"><b title="{{ $g->title }}">{{ $g->title }}</b></td>
                                     <td>@include('partials.title-badge', ['t' => $g->gameTitle])</td>
                                     <td>BO{{ $g->best_of }}</td>
                                     <td><span class="tag {{ $g->status }}">{{ $g->statusLabel() }}</span></td>
                                     <td>{{ $g->winner?->name ?? '—' }}</td>
-                                    <td>{{ $g->created_at->format('M j, H:i') }}</td>
+                                    <td style="white-space:nowrap">{{ $g->scheduled_at?->format('M j, g:i A') ?? '—' }}</td>
                                     <td><a href="{{ route('mod.games.show', $g) }}" class="btn btn-primary btn-xs">Manage</a></td>
                                 </tr>
                             @endforeach
