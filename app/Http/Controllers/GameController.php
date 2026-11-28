@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Game;
 use App\Models\Map;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -66,13 +65,5 @@ class GameController extends Controller
         Game::current()?->touch(); // nudges open pages to refresh
 
         return back()->with('status', "Your team is now called {$team->name}.");
-    }
-
-    /** Lightweight poll endpoint so open pages refresh when the veto moves on. */
-    public function state(Request $request): JsonResponse
-    {
-        $game = $request->filled('game') ? Game::find($request->integer('game')) : Game::current();
-
-        return response()->json(['id' => $game?->id, 'stamp' => $game?->stamp()]);
     }
 }

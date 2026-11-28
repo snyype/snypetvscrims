@@ -7,6 +7,7 @@ use App\Models\GameTitle;
 use App\Models\Map;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\Leaderboard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -48,7 +49,7 @@ class ModController extends Controller
 
     public function show(Game $game): View
     {
-        $game->load(['gameTitle', 'streams', 'teamA.players', 'teamB.players', 'teamA.captain', 'teamB.captain', 'tossWinner', 'vetoStarter', 'winner', 'vetoes.map', 'vetoes.team', 'stats']);
+        $game->load(['gameTitle', 'streams', 'forfeitTeam', 'teamA.players', 'teamB.players', 'teamA.captain', 'teamB.captain', 'tossWinner', 'vetoStarter', 'winner', 'vetoes.map', 'vetoes.team', 'stats']);
 
         return view('mod.game', [
             'game' => $game,
@@ -217,8 +218,9 @@ class ModController extends Controller
         }
 
         $game->touch();
+        Leaderboard::scoreGame($game); // re-score if the game is already finished
 
-        return back()->with('status', 'Scores saved.');
+        return back()->with('status', $game->status === 'finished' ? 'Scores saved — leaderboard updated.' : 'Scores saved.');
     }
 
     public function setWinner(Request $request, Game $game): RedirectResponse
@@ -226,10 +228,13 @@ class ModController extends Controller
         $data = $request->validate(['winner_id' => ['nullable', Rule::in([$game->team_a_id, $game->team_b_id])]]);
 
         $game->update(empty($data['winner_id'])
-            ? ['winner_id' => null, 'status' => $game->vetoes()->exists() ? 'live' : 'setup', 'finished_at' => null]
-            : ['winner_id' => $data['winner_id'], 'status' => 'finished', 'finished_at' => now()]);
+            ? ['winner_id' => null, 'forfeit_team_id' => null, 'status' => $game->vetoes()->exists() ? 'live' : 'setup', 'finished_at' => null]
+            : ['winner_id' => $data['winner_id'], 'forfeit_team_id' => null, 'status' => 'finished', 'finished_at' => now()]);
 
-        return back()->with('status', $game->winner ? $game->winner->name.' wins!' : 'Winner cleared.');
+        // Game over -> score every player for the leaderboard (or clear scores if the winner was removed).
+        Leaderboard::scoreGame($game);
+
+        return back()->with('status', $game->winner ? $game->winner->name.' wins! Leaderboard updated.' : 'Winner cleared.');
     }
 
     /** Mods/admins: set team name and captain. */

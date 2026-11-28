@@ -1,4 +1,5 @@
-{{-- Start time + where to watch, for a game card. $game (streams loaded) --}}
+{{-- Start time + check-in + where to watch, for a game card. $game (streams loaded) --}}
+@include('partials.checkin-status', ['game' => $game])
 @if ($game->scheduled_at || $game->streams->isNotEmpty())
     <div class="game-meta">
         @if ($game->scheduled_at)

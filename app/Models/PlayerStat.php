@@ -11,6 +11,11 @@ class PlayerStat extends Model
 
     protected $touches = ['game'];
 
+    protected function casts(): array
+    {
+        return ['is_mvp' => 'boolean', 'points' => 'integer'];
+    }
+
     public function game(): BelongsTo
     {
         return $this->belongsTo(Game::class);

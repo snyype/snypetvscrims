@@ -27,62 +27,73 @@
             @if ($users->isEmpty())
                 <p class="hint">Nobody has registered yet. Users appear here after their first sign-in.</p>
             @else
-                <div class="table-wrap">
-                    <table class="data">
-                        <thead>
-                            <tr>
-                                <th>Player</th>
-                                <th>Team</th>
-                                <th>Moderator</th>
-                                <th>Admin</th>
-                                <th></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach ($users as $u)
+                <form id="bulk-users" method="POST" action="{{ route('admin.users.bulk') }}">
+                    @csrf @method('PATCH')
+                    <div class="table-wrap">
+                        <table class="data users-table">
+                            <thead>
                                 <tr>
-                                    <td>
-                                        <form id="u{{ $u->id }}" method="POST" action="{{ route('admin.users.update', $u) }}">@csrf @method('PATCH')</form>
-                                        <div class="who">
-                                            @if ($u->avatar)
-                                                <img src="{{ $u->avatar }}" alt="" referrerpolicy="no-referrer">
-                                            @else
-                                                <div class="initial">{{ strtoupper(mb_substr($u->name, 0, 1)) }}</div>
-                                            @endif
-                                            <div>
-                                                {{ $u->name }}
-                                                @if ($u->is_admin) <span class="tag admin">Admin</span> @endif
-                                                @if ($u->is_moderator) <span class="tag mod">Mod</span> @endif
-                                                @if ($u->team?->captain_id === $u->id) <span class="tag cap">Captain</span> @endif
-                                                <small>{{ $u->email ?? 'no email' }} · joined {{ $u->created_at->format('M j') }}</small>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td>
-                                        <select name="team_id" form="u{{ $u->id }}" aria-label="Team for {{ $u->name }}" class="team-select {{ $u->team?->side }}" data-sides='@json($teams->pluck("side", "id"))' onchange="this.classList.remove('red','blue'); const s=JSON.parse(this.dataset.sides)[this.value]; if (s) this.classList.add(s)">
-                                            <option value="">— No team —</option>
-                                            @foreach ($teams as $team)
-                                                <option value="{{ $team->id }}" @selected($u->team_id === $team->id)>{{ $team->sideLabel() }} · {{ $team->name }}</option>
-                                            @endforeach
-                                        </select>
-                                    </td>
-                                    <td>
-                                        <input type="hidden" name="is_moderator" value="0" form="u{{ $u->id }}">
-                                        <label class="check"><input type="checkbox" name="is_moderator" value="1" form="u{{ $u->id }}" @checked($u->is_moderator)> Mod</label>
-                                    </td>
-                                    <td>
-                                        <input type="hidden" name="is_admin" value="0" form="u{{ $u->id }}">
-                                        <label class="check">
-                                            <input type="checkbox" name="is_admin" value="1" form="u{{ $u->id }}" @checked($u->is_admin) @disabled(auth()->id() === $u->id)>
-                                            Admin
-                                        </label>
-                                    </td>
-                                    <td><button type="submit" form="u{{ $u->id }}" class="btn btn-primary btn-xs">Save</button></td>
+                                    <th>Player</th>
+                                    <th>Team</th>
+                                    <th>Moderator</th>
+                                    <th>Admin</th>
                                 </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
+                            </thead>
+                            <tbody>
+                                @foreach ($users as $u)
+                                    <tr data-user-row="{{ $u->id }}" data-name="{{ $u->name }}">
+                                        <td>
+                                            <div class="who">
+                                                @if ($u->avatar)
+                                                    <img src="{{ $u->avatar }}" alt="" referrerpolicy="no-referrer">
+                                                @else
+                                                    <div class="initial">{{ strtoupper(mb_substr($u->name, 0, 1)) }}</div>
+                                                @endif
+                                                <div>
+                                                    {{ $u->name }}
+                                                    @if ($u->is_admin) <span class="tag admin">Admin</span> @endif
+                                                    @if ($u->is_moderator) <span class="tag mod">Mod</span> @endif
+                                                    @if ($u->team?->captain_id === $u->id) <span class="tag cap">Captain</span> @endif
+                                                    <small>{{ $u->email ?? 'no email' }} · joined {{ $u->created_at->format('M j') }}</small>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <select name="users[{{ $u->id }}][team_id]" aria-label="Team for {{ $u->name }}" data-field="team"
+                                                    data-original="{{ $u->team_id }}" class="team-select {{ $u->team?->side }}">
+                                                <option value="" data-side="">— No team —</option>
+                                                @foreach ($teams as $team)
+                                                    <option value="{{ $team->id }}" data-side="{{ $team->side }}" @selected($u->team_id === $team->id)>{{ $team->sideLabel() }} · {{ $team->name }}</option>
+                                                @endforeach
+                                            </select>
+                                        </td>
+                                        <td>
+                                            <input type="hidden" name="users[{{ $u->id }}][is_moderator]" value="0">
+                                            <label class="check"><input type="checkbox" name="users[{{ $u->id }}][is_moderator]" value="1" data-field="mod" data-original="{{ (int) $u->is_moderator }}" @checked($u->is_moderator)> Mod</label>
+                                        </td>
+                                        <td>
+                                            <input type="hidden" name="users[{{ $u->id }}][is_admin]" value="{{ auth()->id() === $u->id ? 1 : 0 }}">
+                                            <label class="check" @if (auth()->id() === $u->id) title="You can't remove your own admin rights" @endif>
+                                                <input type="checkbox" name="users[{{ $u->id }}][is_admin]" value="1" data-field="admin" data-original="{{ (int) $u->is_admin }}" @checked($u->is_admin) @disabled(auth()->id() === $u->id)>
+                                                Admin
+                                            </label>
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="pending" data-pending hidden>
+                        <h3>Pending changes <span class="tag" data-pending-count>0</span></h3>
+                        <ul data-pending-list></ul>
+                        <div class="form-row">
+                            <button type="submit" class="btn btn-primary">Save all changes</button>
+                            <button type="button" class="btn btn-ghost btn-xs" data-discard>Discard</button>
+                        </div>
+                    </div>
+                    <noscript><button type="submit" class="btn btn-primary" style="margin-top:14px">Save all changes</button></noscript>
+                </form>
             @endif
         </div>
 
@@ -142,4 +153,82 @@
         </div>
     </div>
 </div>
+
+@push('scripts')
+<script>
+(() => {
+    const form = document.getElementById('bulk-users');
+    if (!form) return;
+    const box = form.querySelector('[data-pending]');
+    const list = form.querySelector('[data-pending-list]');
+    const count = form.querySelector('[data-pending-count]');
+    const rows = [...form.querySelectorAll('[data-user-row]')];
+
+    const teamName = (sel, val) => sel.querySelector(`option[value="${val}"]`)?.textContent.trim() || '— No team —';
+    const onOff = v => (v ? 'on' : 'off');
+
+    const tint = sel => {
+        sel.classList.remove('red', 'blue');
+        const side = sel.selectedOptions[0]?.dataset.side;
+        if (side) sel.classList.add(side);
+    };
+
+    const changesFor = row => {
+        const out = [];
+        const team = row.querySelector('[data-field="team"]');
+        const mod = row.querySelector('[data-field="mod"]');
+        const admin = row.querySelector('[data-field="admin"]');
+        if (team.value !== team.dataset.original) out.push(`Team: ${teamName(team, team.dataset.original)} → <b>${teamName(team, team.value)}</b>`);
+        if (+mod.checked !== +mod.dataset.original) out.push(`Mod: ${onOff(+mod.dataset.original)} → <b>${onOff(mod.checked)}</b>`);
+        if (!admin.disabled && +admin.checked !== +admin.dataset.original) out.push(`Admin: ${onOff(+admin.dataset.original)} → <b>${onOff(admin.checked)}</b>`);
+        return out;
+    };
+
+    const escape = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    const render = () => {
+        let n = 0;
+        list.innerHTML = '';
+        rows.forEach(row => {
+            const changes = changesFor(row);
+            row.classList.toggle('changed', changes.length > 0);
+            if (!changes.length) return;
+            n++;
+            const li = document.createElement('li');
+            li.innerHTML = `<span class="pc-name">${escape(row.dataset.name)}</span> <span class="pc-what">${changes.join(' · ')}</span>`;
+            list.appendChild(li);
+        });
+        count.textContent = `${n} ${n === 1 ? 'user' : 'users'}`;
+        box.hidden = n === 0;
+    };
+
+    form.addEventListener('change', e => {
+        if (e.target.matches('[data-field="team"]')) tint(e.target);
+        render();
+    });
+
+    form.querySelector('[data-discard]').addEventListener('click', () => {
+        rows.forEach(row => {
+            const team = row.querySelector('[data-field="team"]');
+            team.value = team.dataset.original; tint(team);
+            row.querySelectorAll('input[type=checkbox][data-field]').forEach(cb => { if (!cb.disabled) cb.checked = cb.dataset.original === '1'; });
+        });
+        render();
+    });
+
+    // Only send rows that actually changed.
+    form.addEventListener('submit', () => {
+        rows.forEach(row => {
+            if (changesFor(row).length) return;
+            row.querySelectorAll('[name^="users["]').forEach(el => el.disabled = true);
+        });
+    });
+
+    window.addEventListener('beforeunload', e => { if (!box.hidden && !form.dataset.submitting) e.preventDefault(); });
+    form.addEventListener('submit', () => form.dataset.submitting = '1');
+
+    render();
+})();
+</script>
+@endpush
 @endsection

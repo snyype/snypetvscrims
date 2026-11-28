@@ -7,6 +7,7 @@ use App\Models\GameTitle;
 use App\Models\Map;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\Leaderboard;
 use Database\Seeders\MapSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -53,14 +54,14 @@ class ScrimsFlowTest extends TestCase
         $admin = User::factory()->create(['is_admin' => true]);
         $player = User::factory()->create();
 
-        $this->actingAs($admin)->patch("/admin/users/{$player->id}", ['team_id' => $this->ashimpo->id, 'is_moderator' => 1, 'is_admin' => 0])
-            ->assertRedirect();
+        $this->actingAs($admin)->patch('/admin/users', ['users' => [$player->id => ['team_id' => $this->ashimpo->id, 'is_moderator' => 1, 'is_admin' => 0]]])
+            ->assertRedirect()->assertSessionHas('status', "Saved 1 user: {$player->name}.");
         $player->refresh();
         $this->assertSame($this->ashimpo->id, $player->team_id);
         $this->assertTrue($player->is_moderator);
 
         // admin can't remove own admin, can join a team
-        $this->actingAs($admin)->patch("/admin/users/{$admin->id}", ['team_id' => $this->mercyless->id, 'is_admin' => 0]);
+        $this->actingAs($admin)->patch('/admin/users', ['users' => [$admin->id => ['team_id' => $this->mercyless->id, 'is_admin' => 0]]]);
         $this->assertTrue($admin->fresh()->is_admin);
         $this->assertSame($this->mercyless->id, $admin->fresh()->team_id);
 
@@ -299,5 +300,202 @@ class ScrimsFlowTest extends TestCase
 
         $this->actingAs($mod)->post("/mod/games/{$game->id}/schedule", ['clear' => 1]);
         $this->assertNull($game->fresh()->scheduled_at);
+    }
+
+    public function test_points_formula_and_rating(): void
+    {
+        // 3*20 + 1.5*4 - 2*10 + 5 + 20 (win) + 10 (mvp) = 81
+        $this->assertSame(81, Leaderboard::points(20, 10, 4, true, true));
+        // never negative
+        $this->assertSame(0, Leaderboard::points(0, 20, 0, false, false));
+        // one game avg 81 -> 81 * 1/3 * 10 = 270 ; five games avg 81 -> 81 * 5/7 * 10 = 579
+        $this->assertSame(270, Leaderboard::rating(81, 1));
+        $this->assertSame(579, Leaderboard::rating(81, 5));
+    }
+
+    public function test_leaderboard_updates_when_game_finishes(): void
+    {
+        $mod = User::factory()->create(['is_moderator' => true]);
+        $valorant = GameTitle::where('slug', 'valorant')->first();
+        $star = User::factory()->create(['name' => 'StarPlayer', 'team_id' => $this->ashimpo->id]);
+        $mate = User::factory()->create(['name' => 'Teammate', 'team_id' => $this->ashimpo->id]);
+        $rival = User::factory()->create(['name' => 'Rival', 'team_id' => $this->mercyless->id]);
+
+        $game = Game::create(['title' => 'Val #1', 'game_title_id' => $valorant->id, 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id]);
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/map", ['random' => 1]);
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/scores", ['stats' => [
+            $star->id => ['kills' => 25, 'deaths' => 8, 'assists' => 6],
+            $mate->id => ['kills' => 12, 'deaths' => 12, 'assists' => 9],
+            $rival->id => ['kills' => 15, 'deaths' => 16, 'assists' => 3],
+        ]]);
+
+        // not finished -> not on the board yet
+        $this->assertTrue(Leaderboard::forTitle($valorant)->isEmpty());
+        $this->assertNull($game->stats()->first()->points);
+
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/winner", ['winner_id' => $this->ashimpo->id])->assertSessionHas('status');
+
+        $board = Leaderboard::forTitle($valorant);
+        $this->assertSame(['StarPlayer', 'Teammate', 'Rival'], $board->pluck('user.name')->all());
+        $top = $board->first();
+        $this->assertSame(1, $top->rank);
+        $this->assertSame(1, $top->mvps);
+        $this->assertSame(100, $top->win_rate);
+        $this->assertSame(round((25 + 6) / 8, 2), $top->kda);
+        // 75 + 9 - 16 + 5 + 20 + 10 = 103 -> SR 343
+        $this->assertSame(103, $game->stats()->where('user_id', $star->id)->value('points'));
+        $this->assertSame(343, $top->rating);
+
+        // CS2 board unaffected
+        $this->assertTrue(Leaderboard::forTitle($this->cs2)->isEmpty());
+
+        // editing K/D/A after finish re-scores
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/scores", ['stats' => [$rival->id => ['kills' => 40, 'deaths' => 2, 'assists' => 5]]]);
+        $this->assertSame('Rival', Leaderboard::forTitle($valorant)->first()->user->name);
+
+        // pages
+        auth()->logout();
+        $this->get('/')->assertOk()->assertSee('Games')->assertSee('Leaderboard')->assertSee('Rival')->assertSee(route('titles.show', $valorant), false);
+        $this->get('/games/valorant')->assertOk()->assertSee('How the Scrim Rating works')->assertSee('StarPlayer')->assertSee('Val #1');
+        $this->get('/games/dota2')->assertOk()->assertSee('No ranked players yet');
+        $this->get('/games/nope')->assertNotFound();
+
+        // clearing the winner removes the game from the board
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/winner", ['winner_id' => '']);
+        $this->assertTrue(Leaderboard::forTitle($valorant)->isEmpty());
+    }
+
+    private function checkinGame(): Game
+    {
+        return Game::create(['title' => 'Check-in night', 'game_title_id' => $this->cs2->id, 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id]);
+    }
+
+    public function test_no_show_team_is_disqualified_after_five_minutes(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        $mod = User::factory()->create(['is_moderator' => true]);
+        $game = $this->checkinGame();
+
+        // mods can't run check-in
+        $this->actingAs($mod)->post("/admin/games/{$game->id}/checkin")->assertRedirect('/');
+
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin")->assertSessionHas('status');
+        $game->refresh();
+        $this->assertTrue($game->checkinOpen());
+        $this->assertEqualsWithDelta(now()->addMinutes(5)->timestamp, $game->checkin_deadline->timestamp, 2);
+
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin/joined", ['team_id' => $this->ashimpo->id, 'joined' => 1])->assertSessionHas('status');
+        $this->get("/mod/games/{$game->id}")->assertSee('Team Blue joined');
+
+        // 4 minutes in: nothing happens yet
+        $this->travel(4)->minutes();
+        $this->assertSame(0, Game::resolveDueCheckins());
+        $this->assertSame('setup', $game->fresh()->status);
+
+        // after the deadline: any page view resolves it -> Team Blue disqualified, Team Red wins
+        $this->travel(2)->minutes();
+        auth()->logout();
+        $this->get('/')->assertOk();
+        $game->refresh();
+        $this->assertSame('finished', $game->status);
+        $this->assertSame($this->ashimpo->id, $game->winner_id);
+        $this->assertSame($this->mercyless->id, $game->forfeit_team_id);
+        $this->get('/')->assertSee('wins by disqualification');
+    }
+
+    public function test_buffer_extends_deadline_and_both_joining_completes_checkin(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        $game = $this->checkinGame();
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin");
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin/joined", ['team_id' => $this->mercyless->id, 'joined' => 1]);
+
+        // almost up -> add 2 min twice
+        $this->travel(270)->seconds();
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin/buffer")->assertSessionHas('status');
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin/buffer");
+        $this->assertEqualsWithDelta(now()->addSeconds(30 + 240)->timestamp, $game->fresh()->checkin_deadline->timestamp, 3);
+
+        // past the original 5 minutes but inside the buffer: still open
+        $this->travel(2)->minutes();
+        Game::resolveDueCheckins();
+        $this->assertTrue($game->fresh()->checkinOpen());
+
+        // other team joins -> complete, no DQ even after the deadline
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin/joined", ['team_id' => $this->ashimpo->id, 'joined' => 1])
+            ->assertSessionHas('status', 'Both teams joined — check-in complete.');
+        $this->travel(10)->minutes();
+        Game::resolveDueCheckins();
+        $game->refresh();
+        $this->assertNull($game->winner_id);
+        $this->assertNull($game->forfeit_team_id);
+        $this->assertNotSame('finished', $game->status);
+    }
+
+    public function test_neither_team_joining_just_expires(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        $game = $this->checkinGame();
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin");
+
+        $this->travel(6)->minutes();
+        $this->getJson('/api/game-state?game='.$game->id)->assertOk()->assertJsonPath('checkin.open', false);
+        $game->refresh();
+        $this->assertNull($game->winner_id);
+        $this->assertNotNull($game->checkin_resolved_at);
+        $this->assertFalse($game->checkinOpen());
+
+        // marking after close is refused
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin/joined", ['team_id' => $this->ashimpo->id, 'joined' => 1])->assertSessionHas('error');
+        $this->actingAs($admin)->get("/mod/games/{$game->id}")->assertSee('neither team joined');
+    }
+
+    public function test_admin_saves_many_user_changes_at_once(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true, 'name' => 'Boss']);
+        $a = User::factory()->create(['name' => 'Alpha']);
+        $b = User::factory()->create(['name' => 'Bravo', 'team_id' => $this->ashimpo->id]);
+        $c = User::factory()->create(['name' => 'Charlie', 'is_moderator' => true]);
+        $this->ashimpo->update(['captain_id' => $b->id]);
+
+        $page = $this->actingAs($admin)->get('/admin')->assertOk();
+        $page->assertSee('Save all changes')->assertSee('Pending changes')->assertDontSee('admin/users/'.$a->id, false);
+
+        $this->actingAs($admin)->patch('/admin/users', ['users' => [
+            $a->id => ['team_id' => $this->mercyless->id, 'is_moderator' => 0, 'is_admin' => 0],
+            $b->id => ['team_id' => $this->mercyless->id, 'is_moderator' => 1, 'is_admin' => 0],
+            $c->id => ['team_id' => '', 'is_moderator' => 1, 'is_admin' => 0], // unchanged
+        ]])->assertSessionHas('status', 'Saved 2 users: Alpha, Bravo.');
+
+        $this->assertSame($this->mercyless->id, $a->fresh()->team_id);
+        $this->assertTrue($b->fresh()->is_moderator);
+        $this->assertNull($this->ashimpo->fresh()->captain_id, 'captain who left the team is unset');
+
+        $this->actingAs($admin)->patch('/admin/users', ['users' => [$c->id => ['team_id' => '', 'is_moderator' => 1]]])
+            ->assertSessionHas('status', 'No changes to save.');
+
+        // non-admins can't bulk edit
+        $this->actingAs($c)->patch('/admin/users', ['users' => [$a->id => ['is_admin' => 1]]])->assertRedirect('/');
+        $this->assertFalse($a->fresh()->is_admin);
+    }
+
+    public function test_game_state_api_applies_disqualification_for_guests(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        $game = $this->checkinGame();
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin");
+        $this->actingAs($admin)->post("/admin/games/{$game->id}/checkin/joined", ['team_id' => $this->mercyless->id, 'joined' => 1]);
+        auth()->logout();
+
+        $this->getJson('/api/game-state')->assertOk()
+            ->assertJsonPath('id', $game->id)
+            ->assertJsonPath('checkin.open', true)
+            ->assertJsonPath('checkin.team_b_joined', true);
+
+        $this->travel(301)->seconds();
+        $this->getJson('/api/game-state?game='.$game->id)->assertOk()
+            ->assertJsonPath('status', 'finished')
+            ->assertJsonPath('winner_id', $this->mercyless->id)
+            ->assertJsonPath('forfeit_team_id', $this->ashimpo->id);
     }
 }

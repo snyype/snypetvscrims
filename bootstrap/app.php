@@ -15,6 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo('/');
         $middleware->redirectUsersTo('/');
         $middleware->alias(['role' => \App\Http\Middleware\EnsureRole::class]);
+        $middleware->web(append: [\App\Http\Middleware\ResolveCheckins::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

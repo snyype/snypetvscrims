@@ -5,15 +5,27 @@ use App\Http\Controllers\Auth\BrassSsoController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\ModController;
 use App\Models\Game;
+use App\Models\GameTitle;
+use App\Support\Leaderboard;
+use App\Http\Controllers\TitleController;
 use App\Models\Team;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
+    $titles = GameTitle::withCount([
+        'games as upcoming_count' => fn ($q) => $q->whereNot('status', 'finished'),
+        'games as finished_count' => fn ($q) => $q->where('status', 'finished'),
+    ])->orderByDesc('is_default')->orderBy('name')->get();
+
     return view('home', [
+        'titles' => $titles,
+        'leaderboards' => $titles->mapWithKeys(fn ($t) => [$t->id => Leaderboard::forTitle($t, 5)]),
         'teams' => Team::with(['players', 'captain'])->orderBy('id')->get(),
         'game' => Game::current()?->load(['gameTitle', 'streams', 'teamA', 'teamB', 'winner', 'vetoes.map']),
     ]);
 })->name('home');
+
+Route::get('/games/{title:slug}', [TitleController::class, 'show'])->name('titles.show');
 
 Route::middleware('guest')->group(function () {
     Route::get('/auth/brass', [BrassSsoController::class, 'redirect'])->name('sso.redirect');
@@ -22,8 +34,6 @@ Route::middleware('guest')->group(function () {
 
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [BrassSsoController::class, 'logout'])->name('logout');
-
-    Route::get('/game/state', [GameController::class, 'state'])->name('game.state');
 
     // Players: logged in + on a team
     Route::middleware('role:player')->group(function () {
@@ -58,9 +68,13 @@ Route::middleware('auth')->group(function () {
     // Admins
     Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
         Route::get('/', [AdminController::class, 'index'])->name('index');
-        Route::patch('/users/{user}', [AdminController::class, 'updateUser'])->name('users.update');
+        Route::patch('/users', [AdminController::class, 'updateUsers'])->name('users.bulk');
         Route::post('/maps', [AdminController::class, 'storeMap'])->name('maps.store');
         Route::post('/games/{game}/streams', [AdminController::class, 'storeStream'])->name('streams.store');
+        Route::post('/games/{game}/checkin', [AdminController::class, 'startCheckin'])->name('checkin.start');
+        Route::post('/games/{game}/checkin/joined', [AdminController::class, 'markJoined'])->name('checkin.joined');
+        Route::post('/games/{game}/checkin/buffer', [AdminController::class, 'addBuffer'])->name('checkin.buffer');
+        Route::post('/games/{game}/checkin/cancel', [AdminController::class, 'cancelCheckin'])->name('checkin.cancel');
         Route::delete('/streams/{stream}', [AdminController::class, 'destroyStream'])->name('streams.destroy');
         Route::patch('/maps/{map}', [AdminController::class, 'updateMap'])->name('maps.update');
         Route::delete('/maps/{map}', [AdminController::class, 'destroyMap'])->name('maps.destroy');

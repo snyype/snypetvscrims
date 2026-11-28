@@ -13,11 +13,20 @@ class Game extends Model
 {
     public const STATUSES = ['setup', 'veto', 'live', 'finished'];
 
-    protected $fillable = ['title', 'game_title_id', 'best_of', 'status', 'team_a_id', 'team_b_id', 'toss_winner_id', 'veto_starter_id', 'map_pool_size', 'scheduled_at', 'winner_id', 'finished_at'];
+    protected $fillable = ['title', 'game_title_id', 'best_of', 'status', 'team_a_id', 'team_b_id', 'toss_winner_id', 'veto_starter_id', 'map_pool_size', 'scheduled_at', 'winner_id', 'finished_at',
+        'checkin_started_at', 'checkin_deadline', 'checkin_resolved_at', 'team_a_joined_at', 'team_b_joined_at', 'forfeit_team_id'];
+
+    /** Check-in window length and the buffer an admin can add. */
+    public const CHECKIN_MINUTES = 5;
+    public const BUFFER_MINUTES = 2;
 
     protected function casts(): array
     {
-        return ['finished_at' => 'datetime', 'scheduled_at' => 'datetime'];
+        return [
+            'finished_at' => 'datetime', 'scheduled_at' => 'datetime',
+            'checkin_started_at' => 'datetime', 'checkin_deadline' => 'datetime', 'checkin_resolved_at' => 'datetime',
+            'team_a_joined_at' => 'datetime', 'team_b_joined_at' => 'datetime',
+        ];
     }
 
     /* ---------- Relations ---------- */
@@ -28,6 +37,7 @@ class Game extends Model
     public function tossWinner(): BelongsTo { return $this->belongsTo(Team::class, 'toss_winner_id'); }
     public function vetoStarter(): BelongsTo { return $this->belongsTo(Team::class, 'veto_starter_id'); }
     public function winner(): BelongsTo { return $this->belongsTo(Team::class, 'winner_id'); }
+    public function forfeitTeam(): BelongsTo { return $this->belongsTo(Team::class, 'forfeit_team_id'); }
 
     public function vetoes(): HasMany
     {
@@ -186,6 +196,107 @@ class Game extends Model
         }
 
         return $wins;
+    }
+
+    /* ---------- Check-in / disqualification ---------- */
+
+    public function checkinOpen(): bool
+    {
+        return $this->checkin_deadline !== null && $this->checkin_resolved_at === null && $this->status !== 'finished';
+    }
+
+    public function hasJoined(int $teamId): bool
+    {
+        return $teamId === $this->team_a_id ? $this->team_a_joined_at !== null : $this->team_b_joined_at !== null;
+    }
+
+    public function wonByForfeit(): bool
+    {
+        return $this->forfeit_team_id !== null;
+    }
+
+    public function startCheckin(): void
+    {
+        $this->update([
+            'checkin_started_at' => now(),
+            'checkin_deadline' => now()->addMinutes(self::CHECKIN_MINUTES),
+            'checkin_resolved_at' => null,
+            'team_a_joined_at' => null,
+            'team_b_joined_at' => null,
+            'forfeit_team_id' => null,
+        ]);
+    }
+
+    public function markJoined(int $teamId, bool $joined = true): void
+    {
+        $column = $teamId === $this->team_a_id ? 'team_a_joined_at' : 'team_b_joined_at';
+        $this->update([$column => $joined ? now() : null]);
+
+        // Both teams in -> check-in complete, nobody gets disqualified.
+        if ($this->team_a_joined_at && $this->team_b_joined_at) {
+            $this->update(['checkin_resolved_at' => now()]);
+        }
+    }
+
+    public function addBuffer(int $minutes = self::BUFFER_MINUTES): void
+    {
+        // If time already ran out on the clock (but nobody resolved it yet), extend from now.
+        $base = $this->checkin_deadline->isPast() ? now() : $this->checkin_deadline;
+        $this->update(['checkin_deadline' => $base->copy()->addMinutes($minutes)]);
+    }
+
+    public function cancelCheckin(): void
+    {
+        $this->update(['checkin_started_at' => null, 'checkin_deadline' => null, 'checkin_resolved_at' => null, 'team_a_joined_at' => null, 'team_b_joined_at' => null]);
+    }
+
+    /**
+     * Apply the deadline: if exactly one team joined, the other is disqualified and loses.
+     * If neither joined, the window just closes and the admin decides. Safe to call often.
+     */
+    public function resolveCheckin(): bool
+    {
+        if (! $this->checkinOpen() || $this->checkin_deadline->isFuture()) {
+            return false;
+        }
+
+        $resolved = DB::transaction(function () {
+            $game = static::lockForUpdate()->find($this->id);
+            if (! $game || ! $game->checkinOpen() || $game->checkin_deadline->isFuture()) {
+                return false;
+            }
+
+            $a = $game->team_a_joined_at !== null;
+            $b = $game->team_b_joined_at !== null;
+
+            if ($a xor $b) {
+                $winner = $a ? $game->team_a_id : $game->team_b_id;
+                $game->update([
+                    'winner_id' => $winner,
+                    'forfeit_team_id' => $game->opponentOf($winner),
+                    'status' => 'finished',
+                    'finished_at' => $game->checkin_deadline,
+                    'checkin_resolved_at' => now(),
+                ]);
+                \App\Support\Leaderboard::scoreGame($game);
+            } else {
+                $game->update(['checkin_resolved_at' => now()]);
+            }
+
+            return true;
+        });
+
+        $this->refresh();
+
+        return $resolved;
+    }
+
+    /** Resolve every game whose check-in time is up. Cheap; called per request and by the scheduler. */
+    public static function resolveDueCheckins(): int
+    {
+        return static::whereNotNull('checkin_deadline')->whereNull('checkin_resolved_at')
+            ->where('checkin_deadline', '<=', now())->where('status', '!=', 'finished')
+            ->get()->filter->resolveCheckin()->count();
     }
 
     public function statusLabel(): string

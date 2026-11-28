@@ -10,6 +10,7 @@ use App\Models\Team;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -24,26 +25,88 @@ class AdminController extends Controller
         ]);
     }
 
-    public function updateUser(Request $request, User $user): RedirectResponse
+    /** Save team / moderator / admin changes for many users at once. */
+    public function updateUsers(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'team_id' => ['nullable', 'integer', Rule::exists('teams', 'id')],
-            'is_moderator' => ['sometimes', 'boolean'],
-            'is_admin' => ['sometimes', 'boolean'],
+            'users' => ['required', 'array'],
+            'users.*.team_id' => ['nullable', 'integer', Rule::exists('teams', 'id')],
+            'users.*.is_moderator' => ['sometimes', 'boolean'],
+            'users.*.is_admin' => ['sometimes', 'boolean'],
         ]);
 
-        $isSelf = $request->user()->is($user);
+        $me = $request->user();
+        $saved = [];
 
-        $user->team_id = $data['team_id'] ?? null;
-        $user->is_moderator = $request->boolean('is_moderator');
-        // An admin can't strip their own admin rights (avoids locking everyone out).
-        $user->is_admin = $isSelf ? true : $request->boolean('is_admin');
-        $user->save();
+        foreach (User::whereIn('id', array_keys($data['users']))->get() as $user) {
+            $input = $data['users'][$user->id];
 
-        // A captain who leaves their team stops being its captain.
-        Team::where('captain_id', $user->id)->where('id', '!=', $user->team_id ?? 0)->update(['captain_id' => null]);
+            $user->team_id = $input['team_id'] ?? null;
+            $user->is_moderator = (bool) ($input['is_moderator'] ?? false);
+            // An admin can't strip their own admin rights (avoids locking everyone out).
+            $user->is_admin = $user->is($me) ? true : (bool) ($input['is_admin'] ?? false);
 
-        return back()->with('status', "Saved {$user->name}.");
+            if ($user->isDirty()) {
+                $user->save();
+                $saved[] = $user->name;
+            }
+
+            // A captain who leaves their team stops being its captain.
+            Team::where('captain_id', $user->id)->where('id', '!=', $user->team_id ?? 0)->update(['captain_id' => null]);
+        }
+
+        return back()->with('status', $saved
+            ? 'Saved '.count($saved).' '.Str::plural('user', count($saved)).': '.implode(', ', $saved).'.'
+            : 'No changes to save.');
+    }
+
+    /* ---------- Check-in: teams must join within the window or get disqualified ---------- */
+
+    public function startCheckin(Game $game): RedirectResponse
+    {
+        abort_if($game->status === 'finished', 422, 'This game is already finished.');
+        $game->startCheckin();
+
+        return back()->with('status', 'Check-in started — both teams have '.Game::CHECKIN_MINUTES.' minutes to join.');
+    }
+
+    public function markJoined(Request $request, Game $game): RedirectResponse
+    {
+        $data = $request->validate([
+            'team_id' => ['required', Rule::in([$game->team_a_id, $game->team_b_id])],
+            'joined' => ['required', 'boolean'],
+        ]);
+
+        $game->resolveCheckin(); // time may already be up
+        if (! $game->checkinOpen()) {
+            return back()->with('error', 'Check-in is closed.');
+        }
+
+        $game->markJoined((int) $data['team_id'], (bool) $data['joined']);
+        $team = (int) $data['team_id'] === $game->team_a_id ? $game->teamA : $game->teamB;
+
+        return back()->with('status', $game->checkin_resolved_at
+            ? 'Both teams joined — check-in complete.'
+            : ($data['joined'] ? "{$team->name} joined." : "{$team->name} marked as not joined."));
+    }
+
+    public function addBuffer(Game $game): RedirectResponse
+    {
+        if (! $game->checkinOpen()) {
+            return back()->with('error', 'Check-in is closed.');
+        }
+
+        $game->addBuffer();
+
+        return back()->with('status', 'Added '.Game::BUFFER_MINUTES.' minutes — new deadline '.$game->checkin_deadline->format('g:i:s A').'.');
+    }
+
+    public function cancelCheckin(Game $game): RedirectResponse
+    {
+        abort_if($game->status === 'finished', 422);
+        $game->cancelCheckin();
+
+        return back()->with('status', 'Check-in cancelled.');
     }
 
     /* ---------- Where a hosted game is streamed ---------- */

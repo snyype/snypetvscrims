@@ -130,6 +130,65 @@
             </div>
         </div>
 
+        {{-- Check-in --}}
+        <div class="panel checkin-panel" id="checkin">
+            <h2>🚦 Check-in <small>teams have {{ \App\Models\Game::CHECKIN_MINUTES }} min to join, or the no-show team is disqualified</small></h2>
+
+            @if ($game->wonByForfeit())
+                <p class="coin"><b style="color: {{ $game->forfeitTeam?->color }}">{{ $game->forfeitTeam?->name }}</b> was disqualified for not joining — <b style="color: {{ $game->winner?->color }}">{{ $game->winner?->name }}</b> wins. Change the winner below to undo.</p>
+            @elseif ($game->checkinOpen())
+                <div class="ci-board">
+                    @foreach ([$game->teamA, $game->teamB] as $t)
+                        @php($in = $game->hasJoined($t->id))
+                        <div @class(['ci-card', $t->side, 'in' => $in])>
+                            <span class="side-chip {{ $t->side }}">{{ $t->sideLabel() }}</span>
+                            <b>{{ $t->name }}</b>
+                            <span class="ci-state">{{ $in ? '✓ Joined '.($t->id === $game->team_a_id ? $game->team_a_joined_at : $game->team_b_joined_at)->format('g:i:s A') : 'Waiting…' }}</span>
+                            @if (auth()->user()->is_admin)
+                                <form method="POST" action="{{ route('admin.checkin.joined', $game) }}">
+                                    @csrf
+                                    <input type="hidden" name="team_id" value="{{ $t->id }}">
+                                    <input type="hidden" name="joined" value="{{ $in ? 0 : 1 }}">
+                                    <button type="submit" class="btn btn-xs {{ $in ? 'btn-ghost' : ($t->side === 'red' ? 'btn-red' : 'btn-blue') }}">{{ $in ? 'Undo' : $t->sideLabel().' joined' }}</button>
+                                </form>
+                            @endif
+                        </div>
+                    @endforeach
+                    <div class="ci-clock">
+                        <span class="ci-timer big" data-deadline="{{ $game->checkin_deadline->toIso8601String() }}">…</span>
+                        <span class="hint">deadline {{ $game->checkin_deadline->format('g:i:s A') }}</span>
+                        @if (auth()->user()->is_admin)
+                            <div class="form-row" style="justify-content:center">
+                                <form method="POST" action="{{ route('admin.checkin.buffer', $game) }}">
+                                    @csrf
+                                    <button type="submit" class="btn btn-primary btn-xs">+{{ \App\Models\Game::BUFFER_MINUTES }} min</button>
+                                </form>
+                                <form method="POST" action="{{ route('admin.checkin.cancel', $game) }}" onsubmit="return confirm('Cancel check-in?')">
+                                    @csrf
+                                    <button type="submit" class="btn btn-ghost btn-xs">Cancel</button>
+                                </form>
+                            </div>
+                        @endif
+                    </div>
+                </div>
+            @elseif ($game->checkin_resolved_at && $game->team_a_joined_at && $game->team_b_joined_at)
+                <p class="coin">✅ Both teams joined — check-in complete.</p>
+            @elseif ($game->checkin_resolved_at)
+                <p class="coin">⏱️ Check-in expired and neither team joined — no disqualification. Start it again or set the result manually.</p>
+            @else
+                <p class="hint">Start check-in when the game is about to begin. Mark each team as they join; if time runs out with only one team in, the other team is disqualified and loses.</p>
+            @endif
+
+            @if (auth()->user()->is_admin && $game->status !== 'finished' && ! $game->checkinOpen())
+                <form method="POST" action="{{ route('admin.checkin.start', $game) }}" style="margin-top:12px">
+                    @csrf
+                    <button type="submit" class="btn btn-cyan btn-xs">{{ $game->checkin_started_at ? 'Restart' : 'Start' }} check-in ({{ \App\Models\Game::CHECKIN_MINUTES }} min)</button>
+                </form>
+            @elseif (! auth()->user()->is_admin)
+                <p class="hint" style="margin-top:8px">Only admins can run check-in.</p>
+            @endif
+        </div>
+
         {{-- Streams --}}
         <div class="panel">
             <h2>📺 Streams <small>shown on the homepage while this is the current game</small></h2>

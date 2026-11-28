@@ -48,7 +48,7 @@
                 @if ($game->tossWinner)
                     <p class="coin" style="text-align:center">🪙 <b>{{ $game->tossWinner->name }}</b> won the toss · <b>{{ $game->vetoStarter?->name }}</b> bans first</p>
                 @endif
-                @if ($game->winner)
+                @if ($game->winner && ! $game->wonByForfeit())
                     <p style="text-align:center; font-weight:800; font-size:18px">🏆 {{ $game->winner->name }} wins</p>
                 @endif
                 @include('partials.game-meta', ['game' => $game])
