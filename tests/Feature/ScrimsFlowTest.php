@@ -679,11 +679,12 @@ class ScrimsFlowTest extends TestCase
         config()->set('services.discord.guilds', ['snypetv' => ['label' => 'SnYpeTV', 'id' => '111'], 'zeno' => ['label' => 'Zeno', 'id' => '222']]);
         config()->set('services.discord.category', 'Scrims');
 
-        $channels = $existingChannels ?? [['id' => '700', 'name' => 'General', 'type' => 2]];
+        $channels = $existingChannels ?? [['id' => '700', 'name' => 'General', 'type' => 2, 'position' => 1]];
+        $private = ['800']; // e.g. a locked match channel the bot has no access to (not listed, can't move into)
         $this->voice = ['100000000000000001' => '700', '100000000000000002' => null];
         $next = 900;
 
-        Http::fake(function ($request) use (&$channels, &$next) {
+        Http::fake(function ($request) use (&$channels, &$next, $private) {
             $url = $request->url();
             $m = $request->method();
             if ($m === 'GET' && str_ends_with($url, '/guilds/111/channels')) {
@@ -715,6 +716,9 @@ class ScrimsFlowTest extends TestCase
                 }
                 if ($this->voice[$uid] === null) {
                     return Http::response(['code' => 40032, 'message' => 'Target user is not connected to voice.'], 400);
+                }
+                if (in_array($request['channel_id'], $private, true)) {
+                    return Http::response(['code' => 50013, 'message' => 'Missing Permissions'], 403);
                 }
                 $this->voice[$uid] = $request['channel_id'];
 
@@ -946,5 +950,53 @@ class ScrimsFlowTest extends TestCase
         $this->actingAs(User::factory()->create())->getJson('/game/live')->assertRedirect('/');
         auth()->logout();
         $this->getJson('/game/live')->assertUnauthorized();
+    }
+
+    public function test_player_from_a_private_channel_goes_to_the_lobby_instead_of_being_disconnected(): void
+    {
+        $this->fakeDiscord();
+        $mod = User::factory()->create(['is_moderator' => true]);
+        User::factory()->create(['name' => 'PrivateGuy', 'team_id' => $this->ashimpo->id, 'discord_id' => '100000000000000001']);
+        $this->voice['100000000000000001'] = '800'; // sitting in a channel the bot can't access
+        $game = Game::create(['title' => 'Private', 'game_title_id' => $this->cs2->id, 'discord_guild' => 'snypetv', 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id]);
+
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/discord/move");
+        $this->assertSame('902', $this->voice['100000000000000001']);
+
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/discord/return")
+            ->assertSessionHas('status', 'Discord: 1 moved to the lobby (no access to their old channel), 2 team channels deleted.');
+        $this->assertSame('700', $this->voice['100000000000000001']); // General, not disconnected
+    }
+
+    public function test_team_channel_is_kept_when_a_player_cannot_be_moved_anywhere(): void
+    {
+        // no lobby: the only other voice channel is private
+        $this->fakeDiscord([]);
+        $mod = User::factory()->create(['is_moderator' => true]);
+        User::factory()->create(['name' => 'Stuck', 'team_id' => $this->ashimpo->id, 'discord_id' => '100000000000000001']);
+        $this->voice['100000000000000001'] = '800';
+        $game = Game::create(['title' => 'Stuck', 'game_title_id' => $this->cs2->id, 'discord_guild' => 'snypetv', 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id]);
+
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/discord/move");
+        $teamChannel = $this->voice['100000000000000001'];
+
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/discord/return")
+            ->assertSessionHas('status', 'Discord: 1 could not be moved (Stuck), 1 team channel deleted, 1 team channel kept so nobody gets disconnected.');
+        Http::assertNotSent(fn ($r) => $r->method() === 'DELETE' && str_ends_with($r->url(), '/channels/'.$teamChannel));
+        $this->assertSame($teamChannel, $this->voice['100000000000000001']); // still connected
+    }
+
+    public function test_configured_lobby_is_used(): void
+    {
+        $this->fakeDiscord([['id' => '700', 'name' => 'General', 'type' => 2, 'position' => 1], ['id' => '750', 'name' => 'After Game', 'type' => 2, 'position' => 5]]);
+        config()->set('services.discord.guilds.snypetv.lobby', '750');
+        $mod = User::factory()->create(['is_moderator' => true]);
+        User::factory()->create(['team_id' => $this->ashimpo->id, 'discord_id' => '100000000000000001']);
+        $this->voice['100000000000000001'] = '800';
+        $game = Game::create(['title' => 'Lobby', 'game_title_id' => $this->cs2->id, 'discord_guild' => 'snypetv', 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id]);
+
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/discord/move");
+        $this->actingAs($mod)->post("/mod/games/{$game->id}/discord/return");
+        $this->assertSame('750', $this->voice['100000000000000001']);
     }
 }

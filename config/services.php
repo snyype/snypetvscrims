@@ -41,8 +41,9 @@ return [
         'client_id' => env('DISCORD_CLIENT_ID'),
         // Servers a game can be played on: key => [label, guild id]. Empty ids are hidden.
         'guilds' => array_filter([
-            'snypetv' => ['label' => env('DISCORD_GUILD_SNYPETV_LABEL', 'SnYpeTV'), 'id' => env('DISCORD_GUILD_SNYPETV')],
-            'zeno' => ['label' => env('DISCORD_GUILD_ZENO_LABEL', 'Zeno'), 'id' => env('DISCORD_GUILD_ZENO')],
+            // lobby = voice channel to drop players in after a game if their original channel can't be used (optional)
+            'snypetv' => ['label' => env('DISCORD_GUILD_SNYPETV_LABEL', 'SnYpeTV'), 'id' => env('DISCORD_GUILD_SNYPETV'), 'lobby' => env('DISCORD_LOBBY_SNYPETV')],
+            'zeno' => ['label' => env('DISCORD_GUILD_ZENO_LABEL', 'Zeno'), 'id' => env('DISCORD_GUILD_ZENO'), 'lobby' => env('DISCORD_LOBBY_ZENO')],
         ], fn ($g) => filled($g['id'])),
         // Category the bot creates the team voice channels under.
         'category' => env('DISCORD_CATEGORY_NAME', 'Scrims'),

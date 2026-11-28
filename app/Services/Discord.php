@@ -208,22 +208,30 @@ class Discord
     }
 
     /**
-     * After the game: send everyone still sitting in a team channel back to where they were,
-     * then delete the team channels (and the category if nothing else is in it).
+     * After the game: send everyone still sitting in a team channel back to where they were.
+     * If their old channel can't be used (bot has no access, or it's gone), drop them in the lobby.
+     * Team channels are only deleted when none of our players is left inside — deleting a channel
+     * disconnects whoever is in it.
      *
-     * @return array{returned:list<string>, left:list<string>, channels_deleted:int}
+     * @return array{returned:list<string>, lobby:list<string>, left:list<string>, stuck:list<string>, channels_deleted:int, channels_kept:int}
      */
     public function returnGamePlayers(Game $game): array
     {
-        $guildId = self::guilds()[$game->discord_guild]['id'] ?? null;
+        $guild = self::guilds()[$game->discord_guild] ?? null;
+        $guildId = $guild['id'] ?? null;
         if (! self::configured() || ! $guildId) {
             throw new RuntimeException('Discord is not configured for this game.');
         }
 
-        $result = ['returned' => [], 'left' => [], 'channels_deleted' => 0];
+        $result = ['returned' => [], 'lobby' => [], 'left' => [], 'stuck' => [], 'channels_deleted' => 0, 'channels_kept' => 0];
         $channels = collect($this->guildChannels($guildId))->keyBy('id');
+        $teamIds = [$game->team_a_id, $game->team_b_id];
+        $teamChannelIds = DB::table('team_discord_channels')->where('guild_id', $guildId)->whereIn('team_id', $teamIds)->pluck('channel_id')->all();
+        $lobbyId = $this->lobbyChannel($guild, $channels, $teamChannelIds);
+
         $moves = DB::table('game_discord_moves')->where('game_id', $game->id)->whereNull('moved_back_at')->get();
         $users = User::whereIn('id', $moves->pluck('user_id'))->get()->keyBy('id');
+        $stuckIn = []; // team channel id => true
 
         foreach ($moves as $move) {
             $user = $users[$move->user_id] ?? null;
@@ -231,34 +239,55 @@ class Discord
                 continue;
             }
 
-            // Only move people who are still in the team channel we put them in.
             $state = $this->send('get', "/guilds/{$guildId}/voice-states/{$user->discord_id}");
-            if ($state->successful() && $state->json('channel_id') === $move->to_channel_id
-                && $move->from_channel_id && $channels->has($move->from_channel_id)) {
-                $res = $this->send('patch', "/guilds/{$guildId}/members/{$user->discord_id}", ['channel_id' => $move->from_channel_id]);
-                $res->successful() ? $result['returned'][] = $user->name : $this->logFailure("move back {$user->name}", $res);
+            $current = $state->successful() ? $state->json('channel_id') : null;
+
+            if ($state->status() === 404 || ($state->successful() && $current !== $move->to_channel_id)) {
+                $result['left'][] = $user->name; // disconnected or already moved somewhere else
             } else {
-                $result['left'][] = $user->name; // already left, moved elsewhere, or their old channel is gone
+                // Still in the team channel (or we couldn't tell): try their old channel, then the lobby.
+                $target = null;
+                foreach (array_unique(array_filter([$move->from_channel_id, $lobbyId])) as $candidate) {
+                    $res = $this->send('patch', "/guilds/{$guildId}/members/{$user->discord_id}", ['channel_id' => $candidate]);
+                    if ($res->successful()) {
+                        $target = $candidate;
+                        break;
+                    }
+                    $this->logFailure("move {$user->name} to {$candidate}", $res);
+                }
+
+                if ($target && $target === $move->from_channel_id) {
+                    $result['returned'][] = $user->name;
+                } elseif ($target) {
+                    $result['lobby'][] = $user->name;
+                } else {
+                    $result['stuck'][] = $user->name;
+                    $stuckIn[$move->to_channel_id] = true;
+                }
             }
 
             DB::table('game_discord_moves')->where('id', $move->id)->update(['moved_back_at' => now(), 'updated_at' => now()]);
         }
 
-        // Clean up the team channels for this server.
-        $teamIds = [$game->team_a_id, $game->team_b_id];
-        $rows = DB::table('team_discord_channels')->where('guild_id', $guildId)->whereIn('team_id', $teamIds)->get();
+        // Delete the team channels nobody of ours is stuck in.
+        $deleted = [];
         $parents = [];
-        foreach ($rows as $row) {
-            if ($channels->has($row->channel_id)) {
-                $parents[] = $channels[$row->channel_id]['parent_id'] ?? null;
-                $del = $this->send('delete', "/channels/{$row->channel_id}");
-                $del->successful() ? $result['channels_deleted']++ : $this->logFailure('delete channel '.$row->channel_id, $del);
+        foreach ($teamChannelIds as $channelId) {
+            if (isset($stuckIn[$channelId])) {
+                $result['channels_kept']++;
+
+                continue;
             }
+            if ($channels->has($channelId)) {
+                $parents[] = $channels[$channelId]['parent_id'] ?? null;
+                $del = $this->send('delete', "/channels/{$channelId}");
+                $del->successful() ? $result['channels_deleted']++ : $this->logFailure('delete channel '.$channelId, $del);
+            }
+            $deleted[] = $channelId;
         }
-        DB::table('team_discord_channels')->where('guild_id', $guildId)->whereIn('team_id', $teamIds)->delete();
+        DB::table('team_discord_channels')->where('guild_id', $guildId)->whereIn('channel_id', $deleted)->delete();
 
         // Remove the scrims category if it's now empty.
-        $deleted = $rows->pluck('channel_id')->all();
         foreach (array_unique(array_filter($parents)) as $parentId) {
             $stillUsed = $channels->contains(fn ($c) => ($c['parent_id'] ?? null) === $parentId && ! in_array($c['id'], $deleted, true));
             if (! $stillUsed && strcasecmp($channels[$parentId]['name'] ?? '', (string) config('services.discord.category')) === 0) {
@@ -271,12 +300,34 @@ class Discord
         return $result;
     }
 
+    /** Lobby for players whose old channel can't be used: the configured one, else the first open voice channel. */
+    private function lobbyChannel(array $guild, \Illuminate\Support\Collection $channels, array $teamChannelIds): ?string
+    {
+        if (filled($guild['lobby'] ?? null)) {
+            return (string) $guild['lobby'];
+        }
+
+        $categoryIds = $channels->filter(fn ($c) => ($c['type'] ?? null) === self::CATEGORY
+            && strcasecmp($c['name'], (string) config('services.discord.category')) === 0)->keys()->all();
+
+        return $channels
+            ->filter(fn ($c) => ($c['type'] ?? null) === self::VOICE
+                && ! in_array($c['id'], $teamChannelIds, true)
+                && ! in_array($c['parent_id'] ?? null, $categoryIds, true))
+            ->sortBy('position')
+            ->keys()
+            ->first();
+    }
+
     public static function summarizeReturn(array $r): string
     {
         return collect([
             count($r['returned']) ? count($r['returned']).' moved back' : null,
+            count($r['lobby'] ?? []) ? count($r['lobby']).' moved to the lobby (no access to their old channel)' : null,
             count($r['left']) ? count($r['left']).' had already left' : null,
+            count($r['stuck'] ?? []) ? count($r['stuck']).' could not be moved ('.implode(', ', $r['stuck']).')' : null,
             $r['channels_deleted'] ? $r['channels_deleted'].' team '.\Illuminate\Support\Str::plural('channel', $r['channels_deleted']).' deleted' : null,
+            ($r['channels_kept'] ?? 0) ? $r['channels_kept'].' team '.\Illuminate\Support\Str::plural('channel', $r['channels_kept']).' kept so nobody gets disconnected' : null,
         ])->filter()->join(', ') ?: 'nothing to clean up';
     }
 
