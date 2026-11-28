@@ -918,12 +918,12 @@ class ScrimsFlowTest extends TestCase
         $game = Game::create(['title' => 'Live veto', 'game_title_id' => $this->cs2->id, 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id, 'veto_starter_id' => $this->ashimpo->id, 'status' => 'veto', 'map_pool_size' => 7]);
 
         // page wires up the 3s live poll
-        $this->actingAs($capB)->get('/game')->assertOk()->assertSee('\/game\/live', false)->assertSee('setInterval(refresh, 3000)', false);
+        $this->actingAs($capB)->get('/game')->assertOk()->assertSee('\/game\/live', false)->assertSee('\/api\/game-state', false)->assertSee('setInterval(refresh, 3000)', false)->assertSee('Check game status');
 
         // B waits; nothing changed -> unchanged
         $first = $this->actingAs($capB)->getJson('/game/live')->assertOk()->assertJsonStructure(['hash', 'html']);
         $this->assertStringContainsString('Waiting for', $first->json('html'));
-        $this->actingAs($capB)->getJson('/game/live?hash='.$first->json('hash'))->assertExactJson(['unchanged' => true, 'hash' => $first->json('hash')]);
+        $this->actingAs($capB)->getJson('/game/live?hash='.$first->json('hash'))->assertExactJson(['unchanged' => true, 'hash' => $first->json('hash'), 'status' => 'veto']);
 
         // A bans -> B's next poll gets new HTML saying it's their turn
         $map = $game->remainingMaps()->first();
@@ -932,6 +932,15 @@ class ScrimsFlowTest extends TestCase
         $this->assertNotSame($first->json('hash'), $next->json('hash'));
         $this->assertStringContainsString('Your turn, captain', $next->json('html'));
         $this->assertStringContainsString('Banned by Team Ashimpo', $next->json('html'));
+        $this->assertSame('veto', $next->json('status'));
+
+        // the one-off status check the page makes before polling
+        $this->getJson('/api/game-state?game='.$game->id)->assertJsonPath('status', 'veto');
+
+        // finished -> live endpoint reports it so the page stops polling
+        $game->update(['status' => 'finished', 'winner_id' => $this->ashimpo->id, 'finished_at' => now()]);
+        $this->actingAs($capB)->getJson('/game/live')->assertJsonPath('status', 'finished');
+        $this->getJson('/api/game-state?game='.$game->id)->assertJsonPath('status', 'finished');
 
         // only logged-in team members
         $this->actingAs(User::factory()->create())->getJson('/game/live')->assertRedirect('/');

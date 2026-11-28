@@ -27,11 +27,15 @@ class GameController extends Controller
     {
         Game::resolveDueCheckins();
 
-        $html = view('game._live', $this->liveData($request))->render();
+        $data = $this->liveData($request);
+        $html = view('game._live', $data)->render();
         $hash = md5($html);
+        $status = $data['game']?->status;
 
         return response()->json(
-            $request->query('hash') === $hash ? ['unchanged' => true, 'hash' => $hash] : ['hash' => $hash, 'html' => $html]
+            $request->query('hash') === $hash
+                ? ['unchanged' => true, 'hash' => $hash, 'status' => $status]
+                : ['hash' => $hash, 'html' => $html, 'status' => $status]
         )->header('Cache-Control', 'no-store');
     }
 

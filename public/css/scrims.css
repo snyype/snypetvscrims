@@ -736,3 +736,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
 .bot-server.missing { border-color: rgba(255,59,92,.45); }
 .bot-server small { display: block; font-size: 12px; }
 .bot-server .copy-link { grid-column: 1 / -1; }
+
+.live-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; padding-top: 18px; margin-bottom: -18px; }
+.live-bar .btn { width: auto; }
+.live-bar .hint { font-size: 12px; }
+.live-bar .hint.on::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #53fc18; margin-right: 6px; box-shadow: 0 0 8px #53fc18; vertical-align: middle; }
