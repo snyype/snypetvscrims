@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Game;
 use App\Models\Map;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -14,19 +15,41 @@ class GameController extends Controller
 {
     public function show(Request $request): View
     {
+        $data = $this->liveData($request);
+
+        return view('game.show', $data + [
+            'liveHash' => md5(view('game._live', $data)->render()),
+        ]);
+    }
+
+    /** The live part of /game as HTML, polled every 3 seconds. Returns {unchanged:true} when nothing moved. */
+    public function live(Request $request): JsonResponse
+    {
+        Game::resolveDueCheckins();
+
+        $html = view('game._live', $this->liveData($request))->render();
+        $hash = md5($html);
+
+        return response()->json(
+            $request->query('hash') === $hash ? ['unchanged' => true, 'hash' => $hash] : ['hash' => $hash, 'html' => $html]
+        )->header('Cache-Control', 'no-store');
+    }
+
+    private function liveData(Request $request): array
+    {
         $game = Game::current();
-        $game?->load(['gameTitle', 'streams', 'teamA.players', 'teamB.players', 'tossWinner', 'vetoStarter', 'winner', 'vetoes.map', 'vetoes.team', 'stats.user']);
+        $game?->load(['gameTitle', 'streams', 'forfeitTeam', 'teamA.players', 'teamB.players', 'tossWinner', 'vetoStarter', 'winner', 'vetoes.map', 'vetoes.team', 'stats.user']);
 
         $user = $request->user()->load('team');
         $step = $game?->nextStep();
 
-        return view('game.show', [
+        return [
             'game' => $game,
             'user' => $user,
             'step' => $step,
             'myTurn' => $step && $user->isCaptain() && $step['team_id'] === $user->team_id,
             'remaining' => $game && $game->status === 'veto' ? $game->remainingMaps() : collect(),
-        ]);
+        ];
     }
 
     public function veto(Request $request, Game $game): RedirectResponse

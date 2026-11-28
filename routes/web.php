@@ -40,6 +40,7 @@ Route::middleware('auth')->group(function () {
     // Players: logged in + on a team
     Route::middleware('role:player')->group(function () {
         Route::get('/game', [GameController::class, 'show'])->name('game');
+        Route::get('/game/live', [GameController::class, 'live'])->name('game.live');
         Route::post('/game/{game}/veto', [GameController::class, 'veto'])->name('game.veto');
         Route::patch('/game/team', [GameController::class, 'renameTeam'])->name('game.team.rename');
     });

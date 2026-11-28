@@ -908,4 +908,34 @@ class ScrimsFlowTest extends TestCase
             ->assertSessionHas('status', 'Discord: 1 had already left, 2 team channels deleted.');
         Http::assertNotSent(fn ($r) => $r->method() === 'PATCH' && str_contains($r->url(), '/members/') && ($r['channel_id'] ?? null) === '700');
     }
+
+    public function test_game_page_live_updates_every_three_seconds_for_captains(): void
+    {
+        $capA = User::factory()->create(['team_id' => $this->ashimpo->id]);
+        $capB = User::factory()->create(['team_id' => $this->mercyless->id]);
+        $this->ashimpo->update(['captain_id' => $capA->id]);
+        $this->mercyless->update(['captain_id' => $capB->id]);
+        $game = Game::create(['title' => 'Live veto', 'game_title_id' => $this->cs2->id, 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id, 'veto_starter_id' => $this->ashimpo->id, 'status' => 'veto', 'map_pool_size' => 7]);
+
+        // page wires up the 3s live poll
+        $this->actingAs($capB)->get('/game')->assertOk()->assertSee('\/game\/live', false)->assertSee('setInterval(refresh, 3000)', false);
+
+        // B waits; nothing changed -> unchanged
+        $first = $this->actingAs($capB)->getJson('/game/live')->assertOk()->assertJsonStructure(['hash', 'html']);
+        $this->assertStringContainsString('Waiting for', $first->json('html'));
+        $this->actingAs($capB)->getJson('/game/live?hash='.$first->json('hash'))->assertExactJson(['unchanged' => true, 'hash' => $first->json('hash')]);
+
+        // A bans -> B's next poll gets new HTML saying it's their turn
+        $map = $game->remainingMaps()->first();
+        $this->actingAs($capA)->post("/game/{$game->id}/veto", ['map_id' => $map->id]);
+        $next = $this->actingAs($capB)->getJson('/game/live?hash='.$first->json('hash'))->assertOk();
+        $this->assertNotSame($first->json('hash'), $next->json('hash'));
+        $this->assertStringContainsString('Your turn, captain', $next->json('html'));
+        $this->assertStringContainsString('Banned by Team Ashimpo', $next->json('html'));
+
+        // only logged-in team members
+        $this->actingAs(User::factory()->create())->getJson('/game/live')->assertRedirect('/');
+        auth()->logout();
+        $this->getJson('/game/live')->assertUnauthorized();
+    }
 }
