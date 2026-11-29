@@ -38,8 +38,7 @@
 <body>
     <div class="sky"></div>
     <div class="grain"></div>
-    <div class="palms left">{!! $icons['palm'] !!}</div>
-    <div class="palms right">{!! $icons['palm'] !!}</div>
+    @include('partials.nepal-backdrop')
 
     @php($me = auth()->user())
 

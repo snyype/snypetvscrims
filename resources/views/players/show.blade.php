@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 @section('title', $player->name)
-@section('description', $player->name.' on SNYPE TV / ZENO · '.$totals->games.' '.Str::plural('game', $totals->games).', '.$totals->wins.' '.Str::plural('win', $totals->wins).', KDA '.number_format($totals->kda, 2).'.')
+@section('description', $player->name.' on '.\App\Support\Site::get('layout.brand_name').' · '.$totals->games.' '.Str::plural('game', $totals->games).', '.$totals->wins.' '.Str::plural('win', $totals->wins).', KDA '.number_format($totals->kda, 2).'.')
 
 @section('content')
 <div class="wrap page">

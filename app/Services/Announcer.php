@@ -96,12 +96,12 @@ class Announcer
 
         try {
             $res = Http::timeout(5)->asJson()->post($url, [
-                'username' => 'SNYPE TV / ZENO',
+                'username' => mb_substr(\App\Support\Site::get('layout.brand_name'), 0, 80), // Discord caps webhook names at 80
                 'allowed_mentions' => ['parse' => []], // team names can't ping @everyone
                 'embeds' => [$embed + [
                     'url' => route('matches.show', $game),
                     'timestamp' => now()->toIso8601String(),
-                    'footer' => ['text' => 'SNYPE TV / ZENO · Games and Scrims'],
+                    'footer' => ['text' => \App\Support\Site::get('layout.brand_name')],
                 ]],
             ]);
 

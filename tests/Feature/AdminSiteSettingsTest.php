@@ -73,9 +73,9 @@ class AdminSiteSettingsTest extends TestCase
     {
         $this->get('/')->assertOk()
             ->assertSee('Welcome to')->assertSee('the Scrims')
-            ->assertSee('<title>Home — SNYPE TV / ZENO</title>', false)
-            ->assertSee('images/snypetv-zeno.webp', false)
-            ->assertSee('images/og-snypetv-zeno.jpg', false)
+            ->assertSee('<title>Home — Discord Scrims / Games</title>', false)
+            ->assertSee('images/discord-scrims-games.webp', false)
+            ->assertSee('images/og-discord-scrims-games.jpg', false)
             ->assertSee('https://www.instagram.com/p1aashish', false)
             ->assertDontSee('notice-bar', false);
         $this->assertSame(0, \DB::table('site_settings')->count());
@@ -162,7 +162,7 @@ class AdminSiteSettingsTest extends TestCase
         // reset just the image -> file removed, default back
         $this->actingAs($this->admin)->post('/admin/site/seo', ['image_reset' => '1', 'description' => 'Custom description', 'theme_color' => '#112233']);
         $this->assertFileDoesNotExist(public_path($path));
-        $this->assertSame('images/og-snypetv-zeno.jpg', Site::get('seo.image'));
+        $this->assertSame('images/og-discord-scrims-games.jpg', Site::get('seo.image'));
 
         // bad colour
         $this->actingAs($this->admin)->post('/admin/site/seo', ['theme_color' => 'purple'])->assertSessionHasErrors('theme_color');

@@ -85,7 +85,7 @@ class MatchCard
 
         // Background: the homepage banner, cropped to fill, then darkened so text stays readable.
         imagefilledrectangle($im, 0, 0, self::W, self::H, imagecolorallocate($im, 14, 8, 30));
-        if ($bg = self::loadImage(public_path(Site::get('home.banner') ?: 'images/snypetv-zeno.webp'))) {
+        if ($bg = self::loadImage(public_path(Site::get('home.banner') ?: 'images/discord-scrims-games.webp'))) {
             $bw = imagesx($bg);
             $bh = imagesy($bg);
             $scale = max(self::W / $bw, self::H / $bh);
