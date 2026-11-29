@@ -8,7 +8,7 @@
 @else
     <h3>Invite the bot to a server</h3>
     @include('partials.copy-link', ['url' => $invite, 'label' => 'Bot invite link'])
-    <p class="hint" style="margin-top:6px">Asks for exactly what it needs: View Channel, Manage Channels, Connect and Move Members. You must have Manage Server on the server you add it to.</p>
+    <p class="hint" style="margin-top:6px">Asks for exactly what it needs: View Channel, Manage Channels, Connect, Move Members and Manage Roles (for the per-game role that locks the team channels). You must have Manage Server on the server you add it to.</p>
 
     @if ($servers)
         <h3>Game servers</h3>

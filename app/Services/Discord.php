@@ -16,7 +16,12 @@ use RuntimeException;
  * Discord bot helper: creates a voice channel per team (under a "Scrims" category)
  * and moves each team's players into it. Runs on demand — no queue or scheduler.
  *
- * Bot needs, in each server: View Channel, Connect, Move Members, Manage Channels.
+ * Each team in a game gets its own role ("game-scrim-<id>-a" / "game-scrim-<id>-b"), given to its players.
+ * A team channel is visible to everyone but only its own team's role can join it; everyone else, including the
+ * other team, can only see it.
+ *
+ * Bot needs, in each server: View Channel, Connect, Move Members, Manage Channels, Manage Roles.
+ * Its own role must sit above the game roles it creates (new roles go to the bottom, so that's the default).
  */
 class Discord
 {
@@ -27,8 +32,24 @@ class Discord
     private const UNKNOWN_MEMBER = 10007;
     private const UNKNOWN_VOICE_STATE = 10065;
 
-    /** View Channel + Manage Channels + Connect + Move Members */
-    public const INVITE_PERMISSIONS = 1024 | 16 | 1048576 | 16777216;
+    private const VIEW_CHANNEL = 1024;
+    private const MANAGE_CHANNELS = 16;
+    private const CONNECT = 1048576;
+    private const MOVE_MEMBERS = 16777216;
+    private const MANAGE_ROLES = 268435456;
+
+    /** View Channel + Manage Channels + Connect + Move Members + Manage Roles */
+    public const INVITE_PERMISSIONS = self::VIEW_CHANNEL | self::MANAGE_CHANNELS | self::CONNECT | self::MOVE_MEMBERS | self::MANAGE_ROLES;
+
+    /**
+     * Names of the game's two team roles.
+     *
+     * @return array{a:string, b:string}
+     */
+    public static function roleNames(Game $game): array
+    {
+        return ['a' => 'game-scrim-'.$game->id.'-a', 'b' => 'game-scrim-'.$game->id.'-b'];
+    }
 
     /** Bot application id: DISCORD_CLIENT_ID, or decoded from the first part of the bot token. */
     public static function clientId(): ?string
@@ -132,13 +153,23 @@ class Discord
 
         $channels = $this->guildChannels($guildId);
         $categoryId = $this->ensureCategory($guildId, $channels);
+        $roles = $this->ensureGameRoles($guildId, $game);
+        $botId = self::clientId() ?? $this->send('get', '/users/@me')->json('id');
 
-        foreach ([$game->teamA, $game->teamB] as $team) {
-            $channelId = $this->ensureTeamChannel($guildId, $team, $categoryId, $channels);
+        // Hand out the roles first, so each locked channel is open to its team before anyone is moved.
+        $placed = [];
+        foreach (['a' => $game->teamA, 'b' => $game->teamB] as $side => $team) {
+            $overwrites = $this->lockedOverwrites($guildId, $roles[$side], $roles[$side === 'a' ? 'b' : 'a'], $botId);
+            $channelId = $this->ensureTeamChannel($guildId, $team, $categoryId, $channels, $overwrites);
 
             foreach ($team->players as $player) {
-                $result[$this->movePlayer($game, $guildId, $player, $channelId)][] = $player->name;
+                $placed[] = [$player, $channelId, $this->giveRole($guildId, $player, $roles[$side])];
             }
+        }
+
+        foreach ($placed as [$player, $channelId, $roleOutcome]) {
+            $outcome = $roleOutcome ?? $this->movePlayer($game, $guildId, $player, $channelId);
+            $result[$outcome][] = $player->name;
         }
 
         $game->update([
@@ -162,6 +193,99 @@ class Discord
     }
 
     /* ---------------------------------------------------------------- */
+
+    /**
+     * The game's two team roles, created if they don't exist yet.
+     *
+     * @return array{a:string, b:string}
+     */
+    private function ensureGameRoles(string $guildId, Game $game): array
+    {
+        $found = $this->findGameRoles($guildId, $game);
+        $roles = [];
+
+        foreach (self::roleNames($game) as $side => $name) {
+            if (isset($found[$side])) {
+                $roles[$side] = $found[$side];
+
+                continue;
+            }
+
+            $res = $this->send('post', "/guilds/{$guildId}/roles", [
+                'name' => $name,
+                'permissions' => '0',
+                'mentionable' => false,
+                'hoist' => false,
+            ]);
+            if ($res->failed() || ! $res->json('id')) {
+                $this->logFailure('create role '.$name, $res);
+                throw new RuntimeException('Discord couldn\'t create the "'.$name.'" role ('.$res->status().'). Give the bot Manage Roles.');
+            }
+            $roles[$side] = (string) $res->json('id');
+        }
+
+        return $roles;
+    }
+
+    /** @return array<string, string> side ("a"/"b") => role id, for the roles that exist */
+    private function findGameRoles(string $guildId, Game $game): array
+    {
+        $res = $this->send('get', "/guilds/{$guildId}/roles");
+        if ($res->failed()) {
+            $this->logFailure('list roles', $res);
+
+            return [];
+        }
+
+        $byName = collect($res->json())->mapWithKeys(fn ($r) => [strtolower($r['name'] ?? '') => (string) $r['id']]);
+
+        return collect(self::roleNames($game))
+            ->map(fn ($name) => $byName[strtolower($name)] ?? null)
+            ->filter()
+            ->all();
+    }
+
+    /**
+     * Give a player the game role. Returns null when that worked (or failed for a reason that shouldn't stop
+     * the move), or an outcome key when the player can't be handled at all.
+     */
+    private function giveRole(string $guildId, User $player, string $roleId): ?string
+    {
+        if (! $player->discord_id) {
+            return 'no_discord_id';
+        }
+
+        $res = $this->send('put', "/guilds/{$guildId}/members/{$player->discord_id}/roles/{$roleId}");
+        if ($res->successful()) {
+            return null;
+        }
+        if ($res->json('code') === self::UNKNOWN_MEMBER) {
+            return 'not_in_server';
+        }
+        $this->logFailure("give role to {$player->name}", $res);
+
+        return null;
+    }
+
+    /**
+     * Everyone can see the channel but only the team's own role can join (the opposing team's role is denied too),
+     * and the bot keeps full access.
+     */
+    private function lockedOverwrites(string $guildId, string $ownRoleId, string $otherRoleId, ?string $botId): array
+    {
+        $overwrites = [
+            ['id' => $guildId, 'type' => 0, 'allow' => '0', 'deny' => (string) self::CONNECT],
+            ['id' => $ownRoleId, 'type' => 0, 'allow' => (string) (self::VIEW_CHANNEL | self::CONNECT), 'deny' => '0'],
+            ['id' => $otherRoleId, 'type' => 0, 'allow' => (string) self::VIEW_CHANNEL, 'deny' => (string) self::CONNECT],
+        ];
+
+        // Without this the bot would lock itself out of its own channel (unless it's an administrator).
+        if ($botId) {
+            $overwrites[] = ['id' => (string) $botId, 'type' => 1, 'allow' => (string) (self::VIEW_CHANNEL | self::CONNECT | self::MOVE_MEMBERS | self::MANAGE_CHANNELS), 'deny' => '0'];
+        }
+
+        return $overwrites;
+    }
 
     private function movePlayer(Game $game, string $guildId, User $player, string $channelId): string
     {
@@ -287,6 +411,16 @@ class Discord
         }
         DB::table('team_discord_channels')->where('guild_id', $guildId)->whereIn('channel_id', $deleted)->delete();
 
+        // Drop the team roles once their channels are gone (keep them while someone is still inside one).
+        if (! $result['channels_kept']) {
+            foreach ($this->findGameRoles($guildId, $game) as $roleId) {
+                $del = $this->send('delete', "/guilds/{$guildId}/roles/{$roleId}");
+                if ($del->failed()) {
+                    $this->logFailure('delete role '.$roleId, $del);
+                }
+            }
+        }
+
         // Remove the scrims category if it's now empty.
         foreach (array_unique(array_filter($parents)) as $parentId) {
             $stillUsed = $channels->contains(fn ($c) => ($c['parent_id'] ?? null) === $parentId && ! in_array($c['id'], $deleted, true));
@@ -374,28 +508,33 @@ class Discord
         return $this->createChannel($guildId, ['name' => $name, 'type' => self::CATEGORY], $channels);
     }
 
-    private function ensureTeamChannel(string $guildId, Team $team, ?string $categoryId, array &$channels): string
+    private function ensureTeamChannel(string $guildId, Team $team, ?string $categoryId, array &$channels, array $overwrites): string
     {
         $byId = collect($channels)->keyBy('id');
         $stored = DB::table('team_discord_channels')->where('team_id', $team->id)->where('guild_id', $guildId)->value('channel_id');
 
-        // 1) the channel we created before (rename it if the team was renamed)
-        if ($stored && $byId->has($stored)) {
-            if ($byId[$stored]['name'] !== $team->name) {
-                $this->send('patch', "/channels/{$stored}", ['name' => $team->name]);
-            }
+        // 1) the channel we created before, or 2) an existing voice channel with the team's name
+        $existingId = ($stored && $byId->has($stored)) ? $stored
+            : (collect($channels)->first(fn ($c) => ($c['type'] ?? null) === self::VOICE && strcasecmp($c['name'], $team->name) === 0)['id'] ?? null);
 
-            return $stored;
+        if ($existingId) {
+            // Rename it if the team was renamed, and lock it to this game's role.
+            $res = $this->send('patch', "/channels/{$existingId}", ['name' => $team->name, 'permission_overwrites' => $overwrites]);
+            if ($res->failed()) {
+                $this->logFailure("lock channel {$existingId}", $res);
+                throw new RuntimeException('Discord couldn\'t lock the "'.$team->name.'" channel to the game role ('.$res->status().'). Give the bot Manage Roles.');
+            }
+            if ($existingId === $stored) {
+                return $stored;
+            }
         }
 
-        // 2) an existing voice channel with the team's name
-        $existing = collect($channels)->first(fn ($c) => ($c['type'] ?? null) === self::VOICE && strcasecmp($c['name'], $team->name) === 0);
-
         // 3) otherwise create one
-        $channelId = $existing['id'] ?? $this->createChannel($guildId, array_filter([
+        $channelId = $existingId ?? $this->createChannel($guildId, array_filter([
             'name' => $team->name,
             'type' => self::VOICE,
             'parent_id' => $categoryId,
+            'permission_overwrites' => $overwrites,
         ]), $channels);
 
         DB::table('team_discord_channels')->updateOrInsert(

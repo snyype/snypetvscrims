@@ -707,10 +707,34 @@ class ScrimsFlowTest extends TestCase
         $private = ['800']; // e.g. a locked match channel the bot has no access to (not listed, can't move into)
         $this->voice = ['100000000000000001' => '700', '100000000000000002' => null];
         $next = 900;
+        $roles = [];
+        $nextRole = 5000;
 
-        Http::fake(function ($request) use (&$channels, &$next, $private) {
+        Http::fake(function ($request) use (&$channels, &$next, &$roles, &$nextRole, $private) {
             $url = $request->url();
             $m = $request->method();
+            if (str_ends_with($url, '/users/@me')) {
+                return Http::response(['id' => '999']);
+            }
+            if ($m === 'GET' && str_ends_with($url, '/guilds/111/roles')) {
+                return Http::response(array_values($roles));
+            }
+            if ($m === 'POST' && str_ends_with($url, '/guilds/111/roles')) {
+                $r = ['id' => (string) ++$nextRole, 'name' => $request['name']];
+                $roles[] = $r;
+
+                return Http::response($r);
+            }
+            if ($m === 'DELETE' && preg_match('#/guilds/111/roles/(\d+)$#', $url, $mm)) {
+                $roles = array_filter($roles, fn ($r) => $r['id'] !== $mm[1]);
+
+                return Http::response([], 204);
+            }
+            if ($m === 'PUT' && preg_match('#/guilds/111/members/(\d+)/roles/\d+$#', $url, $mm)) {
+                return array_key_exists($mm[1], $this->voice)
+                    ? Http::response([], 204)
+                    : Http::response(['code' => 10007, 'message' => 'Unknown Member'], 404);
+            }
             if ($m === 'GET' && str_ends_with($url, '/guilds/111/channels')) {
                 return Http::response(array_values($channels));
             }
@@ -773,10 +797,28 @@ class ScrimsFlowTest extends TestCase
             ->assertSessionHas('status', 'Discord: 1 moved, 1 not in voice, 1 not in server, 1 without Discord ID. Not in voice: NotVoice. Not in server: Stranger. No Discord ID: NoId.');
 
         // created the category, then one voice channel per team inside it
-        Http::assertSent(fn ($r) => $r->method() === 'POST' && $r['type'] === 4 && $r['name'] === 'Scrims');
-        Http::assertSent(fn ($r) => $r->method() === 'POST' && $r['type'] === 2 && $r['name'] === 'Team Ashimpo' && $r['parent_id'] === '901');
-        Http::assertSent(fn ($r) => $r->method() === 'POST' && $r['type'] === 2 && $r['name'] === 'Team Mercyless');
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/channels') && $r['type'] === 4 && $r['name'] === 'Scrims');
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/channels') && $r['type'] === 2 && $r['name'] === 'Team Ashimpo' && $r['parent_id'] === '901');
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/channels') && $r['type'] === 2 && $r['name'] === 'Team Mercyless');
         Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/guilds/111/members/100000000000000001') && $r['channel_id'] === '902');
+
+        // one role per team (a = 5001, b = 5002), each given to that team's players
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/guilds/111/roles') && $r['name'] === "game-scrim-{$game->id}-a");
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/guilds/111/roles') && $r['name'] === "game-scrim-{$game->id}-b");
+        Http::assertSent(fn ($r) => $r->method() === 'PUT' && str_ends_with($r->url(), '/guilds/111/members/100000000000000001/roles/5001'));
+        Http::assertNotSent(fn ($r) => $r->method() === 'PUT' && str_ends_with($r->url(), '/guilds/111/members/100000000000000001/roles/5002'));
+        foreach (['100000000000000002', '100000000000000003'] as $uid) {
+            Http::assertSent(fn ($r) => $r->method() === 'PUT' && str_ends_with($r->url(), "/guilds/111/members/{$uid}/roles/5002"));
+        }
+
+        // each channel: everyone can see it, only its own team can join
+        $locked = fn ($r, string $team, string $own, string $other) => $r->method() === 'POST' && str_ends_with($r->url(), '/channels') && $r['name'] === $team
+            && collect($r['permission_overwrites'])->contains(fn ($o) => $o['id'] === '111' && $o['deny'] === '1048576' && $o['allow'] === '0')
+            && collect($r['permission_overwrites'])->contains(fn ($o) => $o['id'] === $own && $o['allow'] === (string) (1024 | 1048576) && $o['deny'] === '0')
+            && collect($r['permission_overwrites'])->contains(fn ($o) => $o['id'] === $other && $o['allow'] === '1024' && $o['deny'] === '1048576')
+            && collect($r['permission_overwrites'])->contains(fn ($o) => $o['id'] === '999' && $o['type'] === 1);
+        Http::assertSent(fn ($r) => $locked($r, 'Team Ashimpo', '5001', '5002'));
+        Http::assertSent(fn ($r) => $locked($r, 'Team Mercyless', '5002', '5001'));
         Http::assertSent(fn ($r) => $r->hasHeader('Authorization', 'Bot test-token'));
         $this->assertSame(2, \DB::table('team_discord_channels')->count());
         $this->assertSame('1 moved, 1 not in voice, 1 not in server, 1 without Discord ID', $game->fresh()->discord_sync_summary);
@@ -801,7 +843,9 @@ class ScrimsFlowTest extends TestCase
         app(Discord::class)->moveGamePlayers($game);
 
         Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/channels/501') && $r['name'] === 'Team Ashimpo');
-        Http::assertNotSent(fn ($r) => $r->method() === 'POST');
+        Http::assertNotSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/channels'));
+        // the reused channel (not renamed) still gets locked to this game's role
+        Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/channels/502') && ! empty($r['permission_overwrites']));
         $this->assertSame('502', \DB::table('team_discord_channels')->where('team_id', $this->mercyless->id)->value('channel_id'));
     }
 
@@ -850,7 +894,7 @@ class ScrimsFlowTest extends TestCase
         config()->set('services.discord.guilds', ['snypetv' => ['label' => 'SnYpeTV', 'id' => '111'], 'zeno' => ['label' => 'Zeno', 'id' => '222']]);
         $this->assertSame('1576277218185838783', Discord::clientId());
         $this->assertSame(
-            'https://discord.com/oauth2/authorize?client_id=1576277218185838783&permissions=17826832&scope=bot&guild_id=111&disable_guild_select=true',
+            'https://discord.com/oauth2/authorize?client_id=1576277218185838783&permissions=286262288&scope=bot&guild_id=111&disable_guild_select=true',
             Discord::inviteUrl('111')
         );
 
@@ -891,6 +935,8 @@ class ScrimsFlowTest extends TestCase
         Http::assertSent(fn ($r) => $r->method() === 'DELETE' && str_ends_with($r->url(), '/channels/902'));
         Http::assertSent(fn ($r) => $r->method() === 'DELETE' && str_ends_with($r->url(), '/channels/903'));
         Http::assertSent(fn ($r) => $r->method() === 'DELETE' && str_ends_with($r->url(), '/channels/901')); // Scrims category
+        Http::assertSent(fn ($r) => $r->method() === 'DELETE' && str_ends_with($r->url(), '/guilds/111/roles/5001')); // team roles
+        Http::assertSent(fn ($r) => $r->method() === 'DELETE' && str_ends_with($r->url(), '/guilds/111/roles/5002'));
         $this->assertSame(0, \DB::table('team_discord_channels')->count());
         $this->assertNotNull($game->fresh()->discord_cleaned_at);
         $this->actingAs($mod)->get("/mod/games/{$game->id}")->assertSee('Moved back');
@@ -1009,6 +1055,7 @@ class ScrimsFlowTest extends TestCase
             ->assertSessionHas('status', 'Discord: 1 could not be moved (Stuck), 1 team channel deleted, 1 team channel kept so nobody gets disconnected.');
         Http::assertNotSent(fn ($r) => $r->method() === 'DELETE' && str_ends_with($r->url(), '/channels/'.$teamChannel));
         $this->assertSame($teamChannel, $this->voice['100000000000000001']); // still connected
+        Http::assertNotSent(fn ($r) => $r->method() === 'DELETE' && str_contains($r->url(), '/roles/')); // role kept while someone's inside
     }
 
     public function test_configured_lobby_is_used(): void
