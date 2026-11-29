@@ -52,6 +52,9 @@ class Leaderboard
                 ])->saveQuietly();
             }
         });
+
+        // Everyone who played gets one roll for a droppable badge (once per game; never throws).
+        BadgeDrops::rollFor($game);
     }
 
     public static function impact(PlayerStat $s): float

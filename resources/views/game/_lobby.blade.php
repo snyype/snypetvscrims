@@ -28,7 +28,9 @@
         </div>
 
         @if ($game && $game->checkinOpen())
-            @php($canCheckIn = ! $team->captain_id || $team->captain_id === $user->id)
+            @php
+                $canCheckIn = ! $team->captain_id || $team->captain_id === $user->id;
+            @endphp
             <div @class(['panel', 'ready-panel', 'in' => $checkedIn])>
                 <div>
                     <h2>🚦 Check-in is open</h2>
@@ -50,40 +52,88 @@
             </div>
         @endif
 
+        {{-- Tall portrait banners side by side: captain in the middle, teammates either side, open seats as empty slots. --}}
+        @php
+            $open = $slots->filter(fn ($s) => $s === null)->count();
+        @endphp
         <div class="lobby-cards">
-            @forelse ($players as $p)
-                @php($r = $ranks[$p->id] ?? null)
-                <article @class(['lobby-card', 'me' => $p->id === $user->id, 'cap' => $p->id === $team->captain_id, 'ready' => $checkedIn])>
-                    <div class="lc-top">
-                        @if ($p->id === $team->captain_id)<span class="lc-crown" title="Captain">👑</span>@endif
-                        @if ($checkedIn)<span class="lc-ready">Ready</span>@endif
+            @foreach ($slots as $p)
+                @php
+                    $centre = $loop->index === intdiv($slots->count() - 1, 2);
+                @endphp
+                @if ($p === null)
+                    <div @class(['lobby-seat', 'centre' => $centre])>
+                        <article class="lobby-card empty" aria-label="Open slot">
+                            <div class="lc-empty-icon" aria-hidden="true">+</div>
+                            <div class="lc-plate">
+                                <span class="lc-name">Open slot</span>
+                                <span class="lc-role">Waiting for a player</span>
+                            </div>
+                        </article>
                     </div>
-                    <div class="lc-avatar">
-                        @if ($p->avatar)
-                            <img src="{{ $p->avatar }}" alt="" referrerpolicy="no-referrer" loading="lazy">
-                        @else
-                            <span>{{ strtoupper(mb_substr($p->name, 0, 1)) }}</span>
-                        @endif
-                    </div>
-                    <a class="lc-name" href="{{ route('players.show', $p) }}" title="{{ $p->name }}">{{ $p->name }}</a>
-                    <div class="lc-tags">
-                        @if ($p->id === $team->captain_id)<span class="tag cap">Captain</span>@endif
-                        @if ($p->id === $user->id)<span class="tag">You</span>@endif
-                    </div>
-                    <div class="lc-stats">
-                        @if ($r)
-                            <div><b>#{{ $r->rank }}</b><span>Rank</span></div>
-                            <div><b>{{ $r->rating }}</b><span>SR</span></div>
-                            <div><b>{{ $r->kda }}</b><span>KDA</span></div>
-                        @else
-                            <div class="lc-unranked"><span>Unranked {{ $game?->gameTitle?->seasonLabel() }}</span></div>
-                        @endif
-                    </div>
-                </article>
-            @empty
-                <p class="hint">No players on your team yet.</p>
-            @endforelse
+                    @continue
+                @endif
+                @php
+                    $r = $ranks[$p->id] ?? null;
+                    $isCap = $p->id === $team->captain_id;
+                    $isMe = $p->id === $user->id;
+                @endphp
+                {{-- The seat isn't clipped like the banner, so the badge tooltip can spill outside it. --}}
+                <div @class(['lobby-seat', 'centre' => $centre, 'me' => $isMe])>
+                    <article @class(['lobby-card', 'me' => $isMe, 'cap' => $isCap, 'ready' => $checkedIn])
+                             tabindex="0" @if ($p->badges->isNotEmpty()) aria-describedby="lc-tip-{{ $p->id }}" @endif>
+                        <div class="lc-art" aria-hidden="true">
+                            @if ($p->avatar)
+                                <img class="lc-art-bg" src="{{ $p->avatar }}" alt="" referrerpolicy="no-referrer" loading="lazy">
+                                <img class="lc-art-img" src="{{ $p->avatar }}" alt="" referrerpolicy="no-referrer" loading="lazy">
+                            @else
+                                <span class="lc-art-initial">{{ strtoupper(mb_substr($p->name, 0, 1)) }}</span>
+                            @endif
+                        </div>
+
+                        <div class="lc-flags">
+                            @if ($isCap)<span class="lc-crown" title="Captain">👑</span>@endif
+                            @if ($checkedIn)<span class="lc-ready">Ready</span>@endif
+                        </div>
+
+                        <div class="lc-plate">
+                            @if ($isMe)<span class="lc-you">You</span>@endif
+                            <a class="lc-name" href="{{ route('players.show', $p) }}" title="{{ $p->name }}">{{ $p->name }}</a>
+                            <span class="lc-role">{{ $isCap ? 'Captain' : 'Player' }}</span>
+                            <span class="lc-badges" aria-hidden="true">
+                                @foreach ($p->badges->take(4) as $b)
+                                    <span class="lc-badge" style="--bc: {{ $b->color }}">@include($b->iconView(), ['size' => 24])</span>
+                                @endforeach
+                                @if ($p->badges->count() > 4)<span class="lc-badge-more">+{{ $p->badges->count() - 4 }}</span>@endif
+                            </span>
+                            <dl class="lc-stats">
+                                @if ($r)
+                                    <div><dt>Rank</dt><dd>#{{ $r->rank }}</dd></div>
+                                    <div><dt>SR</dt><dd>{{ $r->rating }}</dd></div>
+                                    <div><dt>KDA</dt><dd>{{ $r->kda }}</dd></div>
+                                @else
+                                    <div class="lc-unranked"><dd>Unranked {{ $game?->gameTitle?->seasonLabel() }}</dd></div>
+                                @endif
+                            </dl>
+                        </div>
+                    </article>
+
+                    {{-- Just the emblems; names and descriptions live on the player's profile. --}}
+                    @if ($p->badges->isNotEmpty())
+                        <div class="lc-tip" role="tooltip" id="lc-tip-{{ $p->id }}">
+                            @foreach ($p->badges as $b)
+                                <span class="lc-tip-badge rarity-{{ $b->rarity }}" style="--bc: {{ $b->color }}; --rc: {{ $b->rarityColor() }}">
+                                    @include($b->iconView(), ['size' => 52])
+                                    <span class="sr-only">{{ $b->name }} ({{ $b->rarityLabel() }})</span>
+                                </span>
+                            @endforeach
+                        </div>
+                    @endif
+                </div>
+            @endforeach
         </div>
-        <p class="hint" style="margin-top:14px">{{ $players->count() }} {{ Str::plural('player', $players->count()) }} · this page updates by itself.</p>
+        <p class="hint" style="margin-top:14px">
+            {{ $players->count() }}/{{ $slots->count() }} {{ Str::plural('player', $slots->count()) }}{{ $open ? ' · '.$open.' open '.Str::plural('slot', $open).' (a mod fills them from the sign-up list)' : '' }} · this page updates by itself.
+        </p>
     </div>
 @endif

@@ -17,6 +17,16 @@
     let hash = @json($lobbyHash);
     let busy = false;
 
+    // On narrow screens the row scrolls sideways: start on the middle card (the captain).
+    const row = () => box.querySelector('.lobby-cards');
+    const centreRow = () => {
+        const r = row(), mid = r?.querySelector('.lobby-seat.centre');
+        if (r && mid && r.scrollWidth > r.clientWidth) {
+            r.scrollLeft = mid.offsetLeft - r.offsetLeft - (r.clientWidth - mid.offsetWidth) / 2;
+        }
+    };
+    centreRow();
+
     const refresh = async () => {
         if (busy || document.hidden) return;
         busy = true;
@@ -27,7 +37,9 @@
             const data = await r.json();
             if (!data.unchanged) {
                 hash = data.hash;
+                const scroll = row()?.scrollLeft ?? 0; // keep the sideways scroll where the player left it
                 box.innerHTML = data.html;
+                if (row()) row().scrollLeft = scroll;
                 window.scrimsHydrate?.();
             }
         } catch (_) {

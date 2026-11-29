@@ -103,8 +103,32 @@ img { display: block; max-width: 100%; }
 .user-chip img, .user-chip .initial { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; }
 .user-chip .initial { display: grid; place-items: center; font-weight: 800; background: linear-gradient(135deg, var(--pink), var(--violet)); }
 .user-chip span { font-weight: 600; font-size: 14px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.user-chip button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; padding: 6px 10px; border-radius: 999px; }
-.user-chip button:hover { color: var(--ink); background: rgba(255,255,255,.08); }
+/* Account menu: the chip opens a small dropdown (profile, settings, log out). */
+.user-menu { position: relative; }
+.user-menu > summary { list-style: none; cursor: pointer; padding-right: 12px; transition: background .15s ease, border-color .15s ease; }
+.user-menu > summary::-webkit-details-marker { display: none; }
+.user-menu > summary:hover, .user-menu[open] > summary { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.22); }
+.user-menu > summary:focus-visible { outline: 3px solid var(--cyan); outline-offset: 2px; }
+.user-menu .caret { color: var(--muted); transition: rotate .15s ease; flex: none; }
+.user-menu[open] .caret { rotate: 180deg; }
+.user-menu-list {
+    position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; min-width: 190px;
+    display: grid; padding: 6px; border-radius: 14px;
+    background: rgba(18,9,38,.98); border: 1px solid rgba(255,255,255,.14);
+    box-shadow: 0 24px 50px -18px rgba(0,0,0,.9);
+    animation: menu-in .14s ease both;
+}
+.user-menu-list a, .user-menu-list button {
+    display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+    padding: 10px 12px; border-radius: 10px; min-height: 40px;
+    color: var(--ink); background: none; border: 0; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.user-menu-list a:hover, .user-menu-list button:hover, .user-menu-list a:focus-visible, .user-menu-list button:focus-visible { background: rgba(255,255,255,.08); outline: none; }
+.user-menu-list a[aria-current="page"] { color: var(--cyan); }
+.user-menu-list form { margin: 0; padding-top: 4px; margin-top: 4px; border-top: 1px solid rgba(255,255,255,.1); }
+.user-menu-list button { color: #ff8a9a; }
+@keyframes menu-in { from { opacity: 0; translate: 0 -4px; } to { opacity: 1; translate: none; } }
+@media (prefers-reduced-motion: reduce) { .user-menu-list { animation: none; } }
 
 /* ---------- Flash ---------- */
 .flash { margin-top: 18px; padding: 14px 18px; border-radius: 14px; font-weight: 600; animation: rise .5s ease both; }
@@ -281,7 +305,7 @@ footer .brand { justify-content: center; margin-bottom: 8px; }
     .nav-right .btn-kick, .nav-right .btn-yt { display: none; }
     .user-chip span { display: none; }
     .btn { width: 100%; }
-    .site-nav .btn, .user-chip button { width: auto; }
+    .site-nav .btn { width: auto; }
     .palms { width: 60vw; opacity: .35; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1381,7 +1405,6 @@ html.large-text body { zoom: 1.18; }
     .timeline time { grid-column: 2; font-size: 12px; }
 }
 @media (max-width: 680px) {
-    .user-chip button { min-height: 36px; padding: 0 12px; }
     .details-link { display: inline-flex; align-items: center; min-height: 40px; }
     .rosters li .player-link, .h2h .player-link, .mini-roster .player-link { display: inline-block; padding: 6px 0; }
 }
@@ -1414,9 +1437,6 @@ html.large-text body { zoom: 1.18; }
 }
 @media (max-width: 680px) { .scoreline .s { order: 0; } .scoreline .t { flex-basis: auto; } }
 @media (max-width: 680px) {
-    /* Log out as an icon so brand + calendar + account fit on one row (the word stays for screen readers). */
-    .user-chip button { font-size: 0; width: 36px; padding: 0; display: inline-grid; place-items: center; }
-    .user-chip button::before { content: "⏻"; font-size: 16px; line-height: 1; }
     .site-nav .brand .script { font-size: 26px; }
     /* Headings with counts: counts on their own line */
     .panel h2 { flex-wrap: wrap; row-gap: 4px; }
@@ -1506,62 +1526,291 @@ h2 .season-badge { margin-left: 4px; }
 .lobby-vs { display: grid; gap: 2px; text-align: right; font-weight: 700; }
 .lobby .ready-panel { margin-bottom: 20px; }
 
-.lobby-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+/* Lobby cards: tall portrait banners in one row, like a Valorant lobby. */
+.lobby-cards {
+    display: flex; justify-content: center; align-items: flex-end; gap: 14px;
+    padding: 18px 4px 6px;
+}
+/* A seat holds one banner plus its badge tooltip; it sizes the column and isn't clipped. */
+.lobby-seat { position: relative; flex: 0 1 210px; min-width: 0; display: flex; }
+.lobby-seat.centre { flex-basis: 240px; }
+.lobby-seat:nth-child(2) .lobby-card { animation-delay: .06s; }
+.lobby-seat:nth-child(3) .lobby-card { animation-delay: .12s; }
+.lobby-seat:nth-child(4) .lobby-card { animation-delay: .18s; }
+.lobby-seat:nth-child(5) .lobby-card { animation-delay: .24s; }
 .lobby-card {
-    position: relative; display: grid; justify-items: center; align-content: start; gap: 10px; text-align: center;
-    min-height: 320px; padding: 16px 14px 18px; border-radius: var(--radius); overflow: hidden;
-    background:
-        linear-gradient(180deg, color-mix(in srgb, var(--tc) 38%, transparent) 0%, transparent 46%),
-        linear-gradient(170deg, rgba(36,18,64,.95), rgba(14,7,28,.95));
-    border: 1px solid color-mix(in srgb, var(--tc) 35%, transparent);
-    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%);
-    animation: lobby-in .35s ease both;
+    position: relative; width: 100%; height: 470px;
+    display: flex; flex-direction: column; justify-content: flex-end;
+    border-radius: 6px 6px 0 0; overflow: hidden; isolation: isolate;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--tc) 45%, #12082a) 0%, #0e0720 70%);
+    border: 1px solid color-mix(in srgb, var(--tc) 40%, transparent);
+    border-bottom: 0;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 18px), 0 100%); /* banner tail */
+    box-shadow: 0 30px 60px -30px rgba(0,0,0,.9);
+    animation: lobby-in .4s ease both;
+    transition: transform .2s ease;
 }
-.lobby-card:nth-child(2) { animation-delay: .05s; }
-.lobby-card:nth-child(3) { animation-delay: .1s; }
-.lobby-card:nth-child(4) { animation-delay: .15s; }
-.lobby-card:nth-child(5) { animation-delay: .2s; }
-.lobby-card::after {
-    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px;
-    background: linear-gradient(90deg, transparent, var(--tc), transparent); opacity: .8;
+.lobby-seat:hover .lobby-card, .lobby-card:focus-visible { transform: translateY(-6px); }
+.lobby-card:focus-visible { outline: 3px solid var(--cyan); outline-offset: 3px; }
+.lobby-card.empty:focus-visible { transform: none; }
+/* The middle seat (the captain) stands taller; your own card is outlined in cyan wherever it sits. */
+.lobby-seat.centre .lobby-card {
+    height: 530px;
+    border-color: color-mix(in srgb, var(--tc) 80%, #fff);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--tc) 70%, transparent), 0 30px 70px -26px var(--tc);
 }
-.lobby-card.me { border-color: var(--cyan); box-shadow: inset 0 0 0 1px var(--cyan), 0 18px 40px -22px var(--cyan); }
-.lobby-card.ready::after { background: linear-gradient(90deg, transparent, #3dff9a, transparent); opacity: 1; }
-.lc-top { width: 100%; min-height: 24px; display: flex; justify-content: space-between; align-items: center; }
-.lc-crown { font-size: 20px; filter: drop-shadow(0 0 8px rgba(255,200,60,.7)); }
+.lobby-card.me {
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 1px var(--cyan), 0 30px 70px -26px var(--cyan);
+}
+
+/* Open seat: same banner shape, dashed and dim. */
+.lobby-card.empty {
+    justify-content: center;
+    background: repeating-linear-gradient(135deg, rgba(255,255,255,.025) 0 12px, transparent 12px 24px), rgba(14,7,32,.55);
+    border: 1px dashed rgba(255,255,255,.2); border-bottom: 0;
+    box-shadow: none;
+}
+.lobby-seat:hover .lobby-card.empty { transform: none; }
+.lobby-card.empty .lc-plate { padding-bottom: 0; margin-top: 18px; }
+.lobby-card.empty .lc-name { color: var(--muted); font-size: 20px; }
+.lobby-card.empty .lc-role { color: rgba(255,255,255,.35); letter-spacing: .14em; }
+.lc-empty-icon {
+    align-self: center; width: 84px; height: 84px; display: grid; place-items: center; border-radius: 50%;
+    font-size: 40px; font-weight: 300; color: rgba(255,255,255,.35);
+    border: 2px dashed rgba(255,255,255,.22);
+}
+
+/* Portrait art: a blurred, zoomed copy fills the banner; the sharp avatar sits on top of it. */
+.lc-art { position: absolute; inset: 0; z-index: -1; }
+.lc-art::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(11,6,24,0) 30%, rgba(11,6,24,.75) 62%, #0b0618 88%);
+}
+.lc-art-bg { position: absolute; inset: -20px; width: calc(100% + 40px); height: calc(100% + 40px); object-fit: cover; filter: blur(18px) saturate(1.3); opacity: .55; }
+.lc-art-img {
+    position: absolute; left: 50%; top: 14%; transform: translateX(-50%);
+    width: 74%; aspect-ratio: 1; object-fit: cover; border-radius: 50%;
+    border: 3px solid var(--tc); box-shadow: 0 0 0 6px rgba(11,6,24,.55), 0 0 40px -6px var(--tc);
+}
+.lc-art-initial {
+    position: absolute; left: 50%; top: 14%; transform: translateX(-50%);
+    width: 74%; aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%;
+    font-family: 'Anton', sans-serif; font-size: 72px; color: #fff;
+    background: linear-gradient(135deg, var(--tc), var(--violet));
+    box-shadow: 0 0 0 6px rgba(11,6,24,.55), 0 0 40px -6px var(--tc);
+}
+.lobby-card.me .lc-art-img, .lobby-card.me .lc-art-initial { border-color: var(--cyan); }
+
+.lc-flags { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: center; }
+.lc-crown { font-size: 22px; filter: drop-shadow(0 0 8px rgba(255,200,60,.8)); }
 .lc-ready {
-    margin-left: auto; font-weight: 800; font-size: 11px; letter-spacing: .14em; text-transform: uppercase;
-    color: #0b0618; background: #3dff9a; padding: 3px 8px; border-radius: 6px;
+    margin-left: auto; font-weight: 800; font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
+    color: #0b0618; background: #3dff9a; padding: 4px 9px; border-radius: 4px; box-shadow: 0 0 18px -4px #3dff9a;
 }
-.lc-avatar {
-    width: 108px; height: 108px; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
-    border: 3px solid var(--tc); box-shadow: 0 0 0 5px rgba(11,6,24,.7), 0 0 30px -6px var(--tc);
-    background: linear-gradient(135deg, var(--pink), var(--violet, #6a2cff));
+
+.lc-plate { display: grid; justify-items: center; gap: 4px; text-align: center; padding: 0 12px 34px; }
+.lc-you {
+    font-weight: 800; font-size: 10px; letter-spacing: .2em; text-transform: uppercase;
+    color: #0b0618; background: var(--cyan); padding: 2px 8px; border-radius: 3px;
 }
-.lc-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.lc-avatar span { font-family: 'Anton', sans-serif; font-size: 46px; color: #fff; }
 .lc-name {
-    font-family: 'Anton', sans-serif; font-size: 22px; text-transform: uppercase; letter-spacing: .02em; color: var(--ink);
-    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-family: 'Anton', sans-serif; font-size: 26px; line-height: 1.05; text-transform: uppercase; letter-spacing: .02em;
+    color: var(--ink); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .lc-name:hover { color: var(--cyan); }
-.lc-tags { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; min-height: 22px; }
-.lc-stats {
-    width: 100%; margin-top: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
-    padding-top: 12px; border-top: 1px solid rgba(255,255,255,.1);
+.lc-role { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: color-mix(in srgb, var(--tc) 70%, #fff); font-weight: 700; }
+/* Same height ranked or not, so every name sits on the same line. */
+.lc-stats { width: 100%; margin: 12px 0 0; display: grid; grid-auto-rows: 38px; gap: 6px; align-content: start; min-height: calc(3 * 38px + 2 * 6px); }
+.lc-stats div {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 0 10px; border-radius: 4px; background: rgba(255,255,255,.06); border-left: 3px solid var(--tc);
 }
-.lc-stats div { display: grid; gap: 2px; }
-.lc-stats b { font-family: 'Anton', sans-serif; font-weight: 400; font-size: 20px; }
-.lc-stats span { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-.lc-stats .lc-unranked { grid-column: 1 / -1; padding: 6px 0; }
-@keyframes lobby-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .lobby-card { animation: none; } }
+.lc-stats dt { font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.lc-stats dd { margin: 0; font-family: 'Anton', sans-serif; font-size: 18px; }
+.lc-stats .lc-unranked { justify-content: center; border-left-color: rgba(255,255,255,.2); }
+.lc-stats .lc-unranked dd { font-family: inherit; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.lobby-card.ready .lc-stats div { border-left-color: #3dff9a; }
+
+@keyframes lobby-in { from { opacity: 0; translate: 0 24px; } to { opacity: 1; translate: none; } }
+@media (prefers-reduced-motion: reduce) { .lobby-card { animation: none; transition: none; } }
+
+/* Narrow screens: keep the banners vertical and let the row scroll sideways, snapping card by card. */
+@media (max-width: 900px) {
+    .lobby-cards {
+        justify-content: flex-start; overflow-x: auto; scroll-snap-type: x mandatory;
+        padding-bottom: 12px; margin: 0 -4px; scrollbar-width: thin;
+    }
+    .lobby-seat { flex: 0 0 168px; scroll-snap-align: center; }
+    .lobby-card { height: 400px; }
+    .lobby-seat.centre { flex-basis: 190px; }
+    .lobby-seat.centre .lobby-card { height: 440px; }
+    .lc-name { font-size: 21px; }
+    .lc-art-initial { font-size: 56px; }
+}
 @media (max-width: 680px) {
-    .lobby-cards { grid-template-columns: repeat(2, 1fr); gap: 10px; }
-    .lobby-card { min-height: 270px; padding: 12px 10px 14px; }
-    .lc-avatar { width: 80px; height: 80px; }
-    .lc-avatar span { font-size: 34px; }
-    .lc-name { font-size: 18px; }
     .lobby-vs { text-align: left; }
     .game-tabs { padding-top: 14px; }
+}
+
+/* Badges on lobby cards: small icons under the name, full list in a tooltip on hover / focus */
+.lc-badges { display: flex; gap: 4px; justify-content: center; min-height: 26px; margin-top: 4px; }
+.lc-badge { display: grid; place-items: center; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--bc) 70%, transparent)); }
+.lc-badge-more { align-self: center; font-size: 11px; font-weight: 800; color: var(--muted); }
+/* Sits above the banner, arrow pointing down at it. Rises into place on hover. */
+.lc-tip {
+    position: absolute; z-index: 20; bottom: calc(100% + 14px); left: 50%; width: max-content; max-width: min(260px, 92vw);
+    translate: -50% -8px; opacity: 0; visibility: hidden; pointer-events: none;
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; padding: 10px 12px; border-radius: 14px;
+    background: rgba(14,7,32,.97); border: 1px solid rgba(255,255,255,.16);
+    box-shadow: 0 24px 50px -16px rgba(0,0,0,.95), 0 0 0 1px rgba(255,46,136,.12);
+    transition: opacity .16s ease, translate .16s ease, visibility 0s linear .16s;
+}
+.lc-tip::before { /* arrow pointing down */
+    content: ""; position: absolute; bottom: -7px; left: 50%; width: 12px; height: 12px; translate: -50% 0; rotate: 45deg;
+    background: inherit; border-right: 1px solid rgba(255,255,255,.16); border-bottom: 1px solid rgba(255,255,255,.16);
+}
+/* The sideways-scrolling row on phones clips anything above it, so there the tooltip sits just above
+   the card's badge icons instead (plate padding 34 + stats 138 + badge row 30 + a little gap). */
+@media (max-width: 900px) {
+    .lc-tip { bottom: 212px; }
+}
+.lobby-seat:hover .lc-tip, .lobby-seat:focus-within .lc-tip {
+    opacity: 1; visibility: visible; translate: -50% 0;
+    transition: opacity .16s ease, translate .16s ease, visibility 0s;
+}
+.lc-tip-badge { display: grid; place-items: center; filter: drop-shadow(0 0 10px color-mix(in srgb, var(--bc) 65%, transparent)); }
+.lobby-seat:hover .lc-tip-badge svg, .lobby-seat:focus-within .lc-tip-badge svg { animation: lc-tip-pop .35s cubic-bezier(.2,1.6,.4,1) both; }
+@keyframes lc-tip-pop { from { scale: .5; rotate: -25deg; } to { scale: 1; rotate: 0deg; } }
+
+/* Visible to screen readers only. */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Player badges (profile) */
+.pbadges { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.pbadges-empty { grid-column: 1 / -1; margin: 0; }
+.pbadge {
+    display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px;
+    background:
+        radial-gradient(160px 90px at 0% 50%, color-mix(in srgb, var(--bc) 26%, transparent), transparent 70%),
+        rgba(255,255,255,.04);
+    border: 1px solid color-mix(in srgb, var(--bc) 45%, transparent);
+}
+.pbadge-icon { flex: none; display: grid; place-items: center; filter: drop-shadow(0 0 12px color-mix(in srgb, var(--bc) 60%, transparent)); }
+.pbadge-text { display: grid; gap: 2px; min-width: 0; }
+.pbadge-text b { font-family: 'Anton', sans-serif; font-weight: 400; font-size: 20px; text-transform: uppercase; letter-spacing: .02em; }
+.pbadge-text span { color: var(--muted); font-size: 13px; }
+.pbadge-text small { color: color-mix(in srgb, var(--bc) 60%, #fff); font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.pbadge-new { animation: pbadge-in .9s cubic-bezier(.2,1.4,.4,1) both; }
+.pbadge-new .pbadge-icon { animation: pbadge-spin .9s ease-out both; }
+@keyframes pbadge-in {
+    0% { opacity: 0; scale: .6; box-shadow: 0 0 0 0 var(--bc); }
+    60% { opacity: 1; scale: 1.04; box-shadow: 0 0 40px 6px color-mix(in srgb, var(--bc) 60%, transparent); }
+    100% { scale: 1; box-shadow: 0 0 0 0 transparent; }
+}
+@keyframes pbadge-spin { from { rotate: -200deg; scale: .3; } to { rotate: 0deg; scale: 1; } }
+
+/* Settings → Redeem a code */
+.redeem-form { display: grid; gap: 10px; max-width: 560px; }
+.redeem-form label { display: grid; gap: 4px; }
+.redeem-form input {
+    flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .06em; text-transform: lowercase;
+}
+.redeem-msg { margin: 0; min-height: 1.4em; font-weight: 700; font-size: 14px; }
+.redeem-msg.ok { color: #3dff9a; }
+.redeem-msg.bad { color: #ff6b7d; }
+.redeem-form.shake { animation: shake .4s ease; }
+@keyframes shake { 20%, 60% { translate: -6px 0; } 40%, 80% { translate: 6px 0; } }
+
+/* Full-screen "Badge unlocked" reveal */
+.unlock {
+    position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; cursor: pointer;
+    background: radial-gradient(circle at 50% 45%, rgba(255,46,85,.28), rgba(5,2,12,.88) 60%);
+    backdrop-filter: blur(4px); animation: unlock-fade .3s ease both;
+}
+.unlock.out { animation: unlock-fade .35s ease reverse both; }
+.unlock-burst {
+    position: absolute; width: 520px; height: 520px; border-radius: 50%;
+    background: conic-gradient(from 0deg, transparent 0 8%, rgba(255,179,71,.35) 10%, transparent 12% 20%, rgba(255,46,85,.35) 22%, transparent 24% 33%, rgba(255,179,71,.3) 35%, transparent 37% 45%, rgba(255,46,85,.35) 47%, transparent 49% 58%, rgba(255,179,71,.3) 60%, transparent 62% 70%, rgba(255,46,85,.35) 72%, transparent 74% 83%, rgba(255,179,71,.3) 85%, transparent 87%);
+    mask: radial-gradient(circle, #000 30%, transparent 70%);
+    animation: unlock-rays 6s linear infinite;
+}
+.unlock-card { position: relative; display: grid; justify-items: center; gap: 10px; text-align: center; animation: unlock-pop .7s cubic-bezier(.2,1.5,.4,1) both; }
+.unlock-kicker { font-weight: 800; font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: #ffb347; }
+.unlock-icon { filter: drop-shadow(0 0 30px rgba(255,46,85,.9)); animation: unlock-spin .9s ease-out both; }
+.unlock-name { font-family: 'Anton', sans-serif; font-weight: 400; font-size: clamp(34px, 6vw, 54px); text-transform: uppercase; color: #fff; text-shadow: 3px 3px 0 #ff2e55; }
+@keyframes unlock-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes unlock-pop { from { scale: .4; opacity: 0; } to { scale: 1; opacity: 1; } }
+@keyframes unlock-spin { from { rotate: -270deg; scale: .2; } to { rotate: 0deg; scale: 1; } }
+@keyframes unlock-rays { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) {
+    .pbadge-new, .pbadge-new .pbadge-icon, .unlock, .unlock-card, .unlock-icon, .unlock-burst { animation: none; }
+    .lc-tip { transition: none; }
+    .lobby-seat:hover .lc-tip-badge svg, .lobby-seat:focus-within .lc-tip-badge svg { animation: none; }
+}
+
+/* ======================================================================
+   Badge rarity (common / rare / epic / legendary): label, tinted border, glow ring
+   ====================================================================== */
+.pbadge { border-color: color-mix(in srgb, var(--rc, var(--bc)) 55%, transparent); position: relative; overflow: hidden; }
+.pbadge-rarity {
+    justify-self: start; font-size: 10px; font-weight: 800; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--rc); padding: 2px 7px; border-radius: 4px;
+    background: color-mix(in srgb, var(--rc) 16%, transparent); border: 1px solid color-mix(in srgb, var(--rc) 45%, transparent);
+}
+.pbadge.rarity-epic { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rc) 30%, transparent), 0 0 28px -14px var(--rc); }
+.pbadge.rarity-legendary { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rc) 40%, transparent), 0 0 34px -12px var(--rc); }
+.pbadge.rarity-legendary::after { /* slow shimmer across legendary cards */
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(105deg, transparent 35%, rgba(255,220,150,.16) 50%, transparent 65%);
+    translate: -100% 0; animation: rarity-shine 4.5s ease-in-out infinite;
+}
+@keyframes rarity-shine { 0%, 55% { translate: -100% 0; } 100% { translate: 100% 0; } }
+
+/* Lobby tooltip: each emblem sits on a ring in its rarity colour */
+.lc-tip-badge { position: relative; padding: 4px; border-radius: 50%; }
+.lc-tip-badge::before {
+    content: ""; position: absolute; inset: 0; border-radius: 50%; z-index: -1;
+    background: radial-gradient(circle, color-mix(in srgb, var(--rc) 30%, transparent) 40%, transparent 72%);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--rc) 75%, transparent);
+}
+.lc-tip-badge.rarity-common::before { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--rc) 55%, transparent); }
+.lc-tip { isolation: isolate; }
+
+/* Reveal: rarity line under the name, tinted by the rarity colour */
+.unlock-rarity {
+    font-weight: 800; font-size: 13px; letter-spacing: .3em; text-transform: uppercase;
+    color: var(--rc, #ffb347); padding: 4px 12px; border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--rc, #ffb347) 60%, transparent);
+    background: color-mix(in srgb, var(--rc, #ffb347) 14%, transparent);
+}
+.unlock-hint { font-size: 12px; color: rgba(255,255,255,.45); margin-top: 6px; }
+.unlock { --rc: #ffb347; }
+.unlock-icon { filter: drop-shadow(0 0 30px color-mix(in srgb, var(--rc) 85%, transparent)); }
+
+/* Admin → Badges */
+.badge-admin-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 16px; align-items: center; }
+.badge-admin-row + .badge-admin-row { border-top: 1px solid rgba(255,255,255,.08); padding-top: 16px; margin-top: 16px; }
+.badge-admin-row .pbadge-text b { font-size: 22px; }
+.badge-admin-form { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.07); }
+.badge-admin-form .form-row { flex-wrap: wrap; gap: 8px; }
+.badge-admin-form label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
+.badge-odds { display: flex; flex-wrap: wrap; gap: 8px; }
+.badge-odds span { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--rc) 50%, transparent); color: var(--rc); }
+@media (prefers-reduced-motion: reduce) { .pbadge.rarity-legendary::after { animation: none; display: none; } }
+
+/* Streamer badge: Wi-Fi signal rippling outwards (dot pulses, arcs light up one after another) */
+.badge-streamer .wf { opacity: .25; animation: wf-wave 1.8s ease-in-out infinite; }
+.badge-streamer .wf-2 { animation-delay: .22s; }
+.badge-streamer .wf-3 { animation-delay: .44s; }
+.badge-streamer .wf-dot { transform-box: fill-box; transform-origin: center; animation: wf-dot 1.8s ease-in-out infinite; }
+.badge-streamer .wf-ring { transform-box: fill-box; transform-origin: center; opacity: 0; animation: wf-ring 1.8s ease-out infinite; }
+.badge-streamer .wf-live { animation: wf-live 1.2s steps(1, end) infinite; }
+@keyframes wf-wave { 0%, 100% { opacity: .25; } 30%, 55% { opacity: 1; } }
+@keyframes wf-dot { 0%, 100% { scale: 1; } 15% { scale: 1.25; } 35% { scale: 1; } }
+@keyframes wf-ring { 0% { opacity: .8; scale: 1; } 70%, 100% { opacity: 0; scale: 3.2; } }
+@keyframes wf-live { 0% { opacity: 1; } 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) {
+    .badge-streamer .wf, .badge-streamer .wf-dot, .badge-streamer .wf-ring, .badge-streamer .wf-live { animation: none; }
+    .badge-streamer .wf { opacity: 1; }
 }

@@ -13,6 +13,9 @@ use RuntimeException;
 
 class GameController extends Controller
 {
+    /** Seats in the lobby (5-a-side for CS2, Valorant and Dota 2). Teams with subs show everyone. */
+    public const LOBBY_SIZE = 5;
+
     public function show(Request $request): View
     {
         $data = $this->liveData($request);
@@ -83,7 +86,7 @@ class GameController extends Controller
     private function lobbyData(Request $request): array
     {
         $user = $request->user();
-        $team = $user->team?->load(['players', 'captain']);
+        $team = $user->team?->load(['players.badges', 'captain']);
         $game = \App\Support\CurrentGame::gameFor($user->id);
         $game?->load(['gameTitle', 'streams', 'teamA', 'teamB']);
 
@@ -92,19 +95,43 @@ class GameController extends Controller
             ? \App\Support\Leaderboard::forTitle($game->gameTitle)->keyBy(fn ($r) => $r->user->id)
             : collect();
 
-        // Captain first, then you, then everyone else by name.
-        $players = $team ? $team->players->sortBy(fn ($p) => [
-            $p->id === $team->captain_id ? 0 : 1,
-            $p->id === $user->id ? 0 : 1,
-            mb_strtolower($p->name),
-        ])->values() : collect();
+        // Like a Valorant lobby: the captain in the middle, teammates filling outwards (left, right, left, right),
+        // and an empty slot for every open seat up to LOBBY_SIZE. null = empty slot.
+        $slots = collect();
+        if ($team) {
+            $size = max(self::LOBBY_SIZE, $team->players->count());
+            $centre = $team->players->firstWhere('id', $team->captain_id)
+                ?? $team->players->firstWhere('id', $user->id)   // no captain yet: you take the middle
+                ?? $team->players->first();
+            // You sit right next to the captain; everyone else by name.
+            $others = $team->players->reject(fn ($p) => $p->is($centre))
+                ->sortBy(fn ($p) => [$p->id === $user->id ? 0 : 1, mb_strtolower($p->name)])->values();
+
+            $mid = intdiv($size - 1, 2);
+            $order = [$mid];
+            for ($step = 1; count($order) < $size; $step++) {
+                if ($mid - $step >= 0) {
+                    $order[] = $mid - $step;
+                }
+                if ($mid + $step < $size) {
+                    $order[] = $mid + $step;
+                }
+            }
+
+            $seated = array_fill(0, $size, null);
+            foreach ($centre ? [$centre, ...$others] : [] as $i => $p) {
+                $seated[$order[$i]] = $p;
+            }
+            $slots = collect($seated);
+        }
 
         return [
             'user' => $user,
             'team' => $team,
             'game' => $game,
             'opponent' => $game && $team ? ($team->id === $game->team_a_id ? $game->teamB : $game->teamA) : null,
-            'players' => $players,
+            'slots' => $slots,
+            'players' => $slots->filter()->values(),
             'ranks' => $ranks,
             'checkedIn' => $game && $team && $game->hasJoined($team->id),
         ];

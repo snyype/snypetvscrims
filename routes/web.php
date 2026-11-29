@@ -66,6 +66,10 @@ Route::middleware('auth')->group(function () {
     // Anyone signed in: "I'm in" for an upcoming game
     Route::post('/games/{game}/signup', [GameController::class, 'signup'])->name('games.signup')->middleware('throttle:20,1');
 
+    // Your settings page (account menu → Settings) and its Redeem a code form (rate-limited: codes aren't guessable, but no reason to let anyone try)
+    Route::get('/me/settings', [\App\Http\Controllers\SettingsController::class, 'show'])->name('settings');
+    Route::post('/me/redeem', [\App\Http\Controllers\RedeemController::class, 'store'])->name('redeem')->middleware('throttle:10,1');
+
     // Players: logged in + on a team
     Route::middleware('role:player')->group(function () {
         Route::post('/game/{game}/ready', [GameController::class, 'ready'])->name('game.ready')->middleware('game.teams');
@@ -120,6 +124,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/maps', [AdminController::class, 'maps'])->name('maps');
         Route::get('/discord', [AdminController::class, 'discord'])->name('discord');
         Route::get('/backups', [AdminController::class, 'backups'])->name('backups');
+        Route::get('/badges', [AdminController::class, 'badges'])->name('badges');
+        Route::post('/badges/{badge}', [AdminController::class, 'updateBadge'])->name('badges.update');
+        Route::post('/badges/{badge}/codes', [AdminController::class, 'badgeCodes'])->name('badges.codes');
         Route::get('/seasons', [AdminController::class, 'seasons'])->name('seasons');
         Route::post('/seasons/{title}/reset', [AdminController::class, 'resetSeason'])->name('seasons.reset');
         Route::get('/site/{page}', [\App\Http\Controllers\SiteSettingsController::class, 'show'])->name('site')->whereIn('page', array_keys(\App\Support\Site::pages()));
@@ -139,3 +146,9 @@ Route::middleware('auth')->group(function () {
         Route::delete('/maps/{map}', [AdminController::class, 'destroyMap'])->name('maps.destroy');
     });
 });
+
+// Local testing only (APP_ENV=local and DEV_LOGIN=true): sign in as any player without SSO.
+if (config('app.dev_login')) {
+    Route::get('/dev/login', [\App\Http\Controllers\DevLoginController::class, 'index'])->name('dev.login');
+    Route::post('/dev/login/{user}', [\App\Http\Controllers\DevLoginController::class, 'login'])->name('dev.login.as');
+}

@@ -70,18 +70,30 @@
 
             <div class="nav-right">
                 @auth
-                    <div class="user-chip">
-                        @if ($me->avatar)
-                            <img src="{{ $me->avatar }}" alt="" referrerpolicy="no-referrer">
-                        @else
-                            <div class="initial">{{ strtoupper(mb_substr($me->name, 0, 1)) }}</div>
-                        @endif
-                        <span>{{ $me->name }}</span>
-                        <form method="POST" action="{{ route('logout') }}">
-                            @csrf
-                            <button type="submit">Log out</button>
-                        </form>
-                    </div>
+                    {{-- Account menu: click the chip for profile, settings and log out. --}}
+                    <details class="user-menu" data-user-menu>
+                        <summary class="user-chip" aria-label="Account menu for {{ $me->name }}">
+                            @if ($me->avatar)
+                                <img src="{{ $me->avatar }}" alt="" referrerpolicy="no-referrer">
+                            @else
+                                <div class="initial">{{ strtoupper(mb_substr($me->name, 0, 1)) }}</div>
+                            @endif
+                            <span>{{ $me->name }}</span>
+                            <svg class="caret" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </summary>
+                        <div class="user-menu-list">
+                            <a href="{{ route('players.show', $me) }}" @if (request()->routeIs('players.show') && request()->route('user')?->is($me)) aria-current="page" @endif>
+                                <span aria-hidden="true">👤</span> My profile
+                            </a>
+                            <a href="{{ route('settings') }}" @if (request()->routeIs('settings')) aria-current="page" @endif>
+                                <span aria-hidden="true">⚙️</span> Settings
+                            </a>
+                            <form method="POST" action="{{ route('logout') }}">
+                                @csrf
+                                <button type="submit"><span aria-hidden="true">⏻</span> Log out</button>
+                            </form>
+                        </div>
+                    </details>
                 @else
                     <a href="{{ route('sso.redirect') }}" class="btn btn-discord btn-sm">{!! $icons['discord'] !!} Sign in</a>
                 @endauth
@@ -120,6 +132,9 @@
 
     @yield('content')
 
+    @if (config('app.dev_login'))
+        <p class="wrap hint" style="text-align:center;padding:10px 0">🧪 Local testing: <a href="{{ route('dev.login') }}" style="color:var(--cyan);font-weight:700">sign in as another player</a></p>
+    @endif
     <footer>
         <div class="brand"><span class="script">{{ $brand }}</span><span class="block">{{ \App\Support\Site::get('layout.brand_tagline') }}</span></div>
         <p>{{ \App\Support\Site::get('layout.footer_text') }}</p>
@@ -157,6 +172,20 @@
         sync();
     })();
     </script>
+    @auth
+    <script>
+    // Account menu: close on a click outside it or on Escape (it's a <details>, so it works without this too).
+    (() => {
+        const menu = document.querySelector('[data-user-menu]');
+        if (!menu) return;
+        document.addEventListener('click', (e) => { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); }
+        });
+    })();
+    </script>
+    @include('partials.badge-reveal', ['unseen' => \App\Support\BadgeDrops::takeUnseen($me->id)])
+    @endauth
     @stack('scripts')
 </body>
 </html>

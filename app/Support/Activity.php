@@ -24,6 +24,7 @@ class Activity
         'backup' => 'Backups',
         'signup' => 'Sign-ups',
         'season' => 'Seasons',
+        'badge' => 'Badges',
     ];
 
     public static function log(string $action, string $description, ?Game $game = null): void

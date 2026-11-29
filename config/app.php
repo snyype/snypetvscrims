@@ -42,6 +42,12 @@ return [
     'debug' => (bool) env('APP_DEBUG', false),
 
     /*
+    | Local testing: /dev/login lets you sign in as any player without SSO.
+    | Only ever on when APP_ENV=local AND DEV_LOGIN=true; production never registers the route.
+    */
+    'dev_login' => env('APP_ENV') === 'local' && (bool) env('DEV_LOGIN', false),
+
+    /*
     |--------------------------------------------------------------------------
     | Application URL
     |--------------------------------------------------------------------------

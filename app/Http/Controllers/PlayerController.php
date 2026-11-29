@@ -56,7 +56,8 @@ class PlayerController extends Controller
             + \App\Models\Team::where('captain_id', $user->id)->whereNull('game_id')->count();
 
         return view('players.show', [
-            'player' => $user,
+            'player' => $user->load('badges'),
+            'isMe' => auth()->id() === $user->id,
             'totals' => $totals,
             'ranks' => $ranks,
             'recent' => $stats->take(15),

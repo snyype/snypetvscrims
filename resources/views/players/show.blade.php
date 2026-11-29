@@ -60,6 +60,21 @@
             </section>
         @endif
 
+        <section class="panel" id="badges">
+            <h2>Badges <small data-badge-count>{{ $player->badges->count() }}</small></h2>
+            <div class="pbadges" data-badge-list>
+                @foreach ($player->badges as $badge)
+                    @include('partials.player-badge', ['badge' => $badge])
+                @endforeach
+                <p class="hint pbadges-empty" @if ($player->badges->isNotEmpty()) hidden @endif>
+                    No badges yet.
+                    @if ($isMe)
+                        Got a code? <a href="{{ route('settings') }}#redeem" style="color:var(--cyan);font-weight:700">Redeem it in Settings →</a>
+                    @endif
+                </p>
+            </div>
+        </section>
+
         <section class="panel">
             <h2>🏅 Achievements <small>{{ collect($achievements)->where('earned', true)->count() }} of {{ count($achievements) }}</small></h2>
             <div class="badges">
@@ -156,4 +171,5 @@
         </section>
     </div>
 </div>
+
 @endsection

@@ -167,17 +167,24 @@ class SeasonsAndLobbyTest extends TestCase
     {
         $captain = User::factory()->create(['name' => 'CaptainCool', 'team_id' => $this->ashimpo->id]);
         $mate = User::factory()->create(['name' => 'MateOne', 'team_id' => $this->ashimpo->id]);
+        User::factory()->create(['name' => 'ZedThird', 'team_id' => $this->ashimpo->id]);
         $rival = User::factory()->create(['name' => 'RivalGuy', 'team_id' => $this->mercyless->id]);
         $this->ashimpo->update(['captain_id' => $captain->id]);
         Game::create(['title' => 'Lobby night', 'game_title_id' => $this->cs2->id, 'team_a_id' => $this->ashimpo->id, 'team_b_id' => $this->mercyless->id]);
 
         $this->actingAs($mate)->get('/game')->assertOk()->assertSee(route('game.lobby'), false);
+        // the homepage "you're on Team X" line sends players straight to their lobby
+        $this->actingAs($mate)->get('/')->assertOk()->assertSee('Go to your lobby')->assertSee(route('game.lobby'), false);
 
         $page = $this->actingAs($mate)->get('/game/lobby')->assertOk()
             ->assertSee('CaptainCool')->assertSee('MateOne')->assertDontSee('RivalGuy')
             ->assertSee('Lobby night')->assertSee('Season 1')->assertSee('Unranked S1');
-        // captain card comes first
-        $this->assertLessThan(strpos($page->getContent(), 'MateOne</a>'), strpos($page->getContent(), 'CaptainCool</a>'));
+        // like Valorant: captain in the middle, you next to them, then the rest; 2 open seats as empty slots
+        $html = $page->getContent();
+        $this->assertTrue(strpos($html, 'MateOne</a>') < strpos($html, 'CaptainCool</a>') && strpos($html, 'CaptainCool</a>') < strpos($html, 'ZedThird</a>'));
+        $this->assertSame(2, substr_count($html, 'aria-label="Open slot"'));
+        $this->assertMatchesRegularExpression('/class="lobby-seat centre[^"]*">\s*<article class="lobby-card[^"]*cap/', $html);
+        $page->assertSee('3/5 players');
 
         $live = $this->actingAs($mate)->getJson('/game/lobby/live')->assertOk()->json();
         $this->assertStringContainsString('MateOne', $live['html']);

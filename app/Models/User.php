@@ -160,6 +160,12 @@ class User extends Authenticatable
         return $this->suspended_until !== null && $this->suspended_until->isFuture();
     }
 
+    /** Badges this player holds, oldest first. */
+    public function badges(): BelongsToMany
+    {
+        return $this->belongsToMany(Badge::class)->withPivot(['source', 'awarded_at', 'seen_at'])->withTimestamps()->orderBy('badge_user.awarded_at');
+    }
+
     /** Games this player said "I'm in" for. */
     public function signups(): BelongsToMany
     {

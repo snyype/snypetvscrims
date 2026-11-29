@@ -13,6 +13,7 @@
             ['admin.games', 'Games', '🎯'],
             ['admin.maps', 'Maps', '🗺️'],
             ['admin.seasons', 'Seasons', '🏁'],
+            ['admin.badges', 'Badges', '🎖️'],
             ['admin.discord', 'Discord', '🤖'],
             ['admin.backups', 'Backups', '♻️'],
             ['admin.activity', 'Activity', '📜'],

@@ -173,6 +173,48 @@ class AdminController extends Controller
         return back()->with('status', "{$title->name}: {$old} ended — {$new} has started with a fresh leaderboard.");
     }
 
+    /** Admin → Badges: rarity, droppable, who holds each, and making redeem codes. */
+    public function badges(): View
+    {
+        $badges = \App\Models\Badge::withCount('users')->get()->sortByDesc(fn ($b) => $b->rarityRank())->values();
+
+        return view('admin.badges', [
+            'badges' => $badges,
+            'drops' => \Illuminate\Support\Facades\DB::table('badge_drops')->whereNotNull('badge_id')
+                ->selectRaw('badge_id, COUNT(*) as n')->groupBy('badge_id')->pluck('n', 'badge_id'),
+            'rolls' => \Illuminate\Support\Facades\DB::table('badge_drops')->count(),
+            'unusedCodes' => \App\Models\RedeemCode::whereColumn('uses', '<', 'max_uses')
+                ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+                ->selectRaw('badge_id, COUNT(*) as n')->groupBy('badge_id')->pluck('n', 'badge_id'),
+        ]);
+    }
+
+    public function updateBadge(Request $request, \App\Models\Badge $badge): RedirectResponse
+    {
+        $data = $request->validate([
+            'rarity' => ['required', Rule::in(array_keys(\App\Models\Badge::RARITIES))],
+            'droppable' => ['nullable', 'boolean'],
+        ]);
+        $badge->update(['rarity' => $data['rarity'], 'droppable' => $request->boolean('droppable')]);
+        Activity::log('badge', "{$badge->name} badge: {$badge->rarityLabel()}".($badge->droppable ? ', droppable after games' : ', not droppable').'.');
+
+        return back()->with('status', "{$badge->name}: {$badge->rarityLabel()}, ".($badge->droppable ? 'can drop after games ('.rtrim(rtrim(number_format($badge->dropChance() * 100, 1), '0'), '.').'% a game).' : "doesn't drop."));
+    }
+
+    public function badgeCodes(Request $request, \App\Models\Badge $badge): RedirectResponse
+    {
+        $data = $request->validate([
+            'count' => ['required', 'integer', 'min:1', 'max:100'],
+            'uses' => ['required', 'integer', 'min:1', 'max:10000'],
+            'note' => ['nullable', 'string', 'max:120'],
+        ]);
+        $codes = \App\Support\Redeem::makeBadgeCodes($badge, (int) $data['count'], (int) $data['uses'], null, $data['note'] ?? null);
+        Activity::log('badge', 'Made '.count($codes)." {$badge->name} ".Str::plural('code', count($codes)).'.');
+
+        return back()->with('status', 'Made '.count($codes)." {$badge->name} ".Str::plural('code', count($codes)).'. Copy them now: they are only shown once.')
+            ->with('codes', ['badge' => $badge->name, 'list' => $codes]);
+    }
+
     public function discord(): View
     {
         $webhooks = config('services.discord.webhooks', []);

@@ -41,7 +41,7 @@
                             @if ($me->team)
                                 @php($myGame = \App\Support\CurrentGame::gameFor($me->id))
                                 you're on <b>{{ $me->team->name }}</b>{{ $me->isCaptain() ? ' as captain' : '' }}{{ $myGame && $games->count() > 1 ? ' in '.$myGame->title : '' }}.
-                                <a href="{{ route('game') }}" style="color: var(--cyan); font-weight: 700;">Open game page →</a>
+                                <a href="{{ route('game.lobby') }}" style="color: var(--cyan); font-weight: 700;">Go to your lobby →</a>
                             @else
                                 you're registered. An admin will put you on a team soon.
                             @endif
