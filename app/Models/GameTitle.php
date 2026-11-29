@@ -10,9 +10,11 @@ class GameTitle extends Model
 {
     protected $fillable = ['name', 'slug', 'short', 'icon', 'color', 'is_default'];
 
+    protected $attributes = ['season' => 1];
+
     protected function casts(): array
     {
-        return ['is_default' => 'boolean'];
+        return ['is_default' => 'boolean', 'season' => 'integer', 'season_started_at' => 'datetime'];
     }
 
     public function maps(): HasMany
@@ -23,6 +25,12 @@ class GameTitle extends Model
     public function games(): HasMany
     {
         return $this->hasMany(Game::class);
+    }
+
+    /** "S3" */
+    public function seasonLabel(): string
+    {
+        return \App\Support\Seasons::label($this->season);
     }
 
     public function iconUrl(): ?string

@@ -3,6 +3,7 @@
 @section('title', 'Game')
 
 @section('content')
+@include('game._tabs')
 <div class="wrap live-bar">
     <button type="button" class="btn btn-ghost btn-xs" data-check-status>↻ Check game status</button>
     <span class="hint" data-live-status>Checking…</span>

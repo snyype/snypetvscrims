@@ -13,17 +13,22 @@ use Illuminate\View\View;
 /** Public page per game title: what's happening + leaderboard. */
 class TitleController extends Controller
 {
-    public function show(GameTitle $title): View
+    public function show(Request $request, GameTitle $title): View
     {
         $with = ['teamA', 'teamB', 'winner', 'streams', 'vetoes.map', 'gameTitle'];
+        // ?season=2 shows an ended season's board; anything else shows the current one.
+        $season = $request->integer('season');
+        $season = $season >= 1 && $season <= $title->season ? $season : $title->season;
 
         return view('titles.show', [
+            'season' => $season,
+            'seasons' => range($title->season, 1),
             'title' => $title,
             'happening' => $title->games()->with($with)->whereNot('status', 'finished')
                 ->orderByRaw('scheduled_at IS NULL')->orderBy('scheduled_at')->latest('id')->get(),
             'results' => $title->games()->with($with)->where('status', 'finished')
                 ->latest('finished_at')->take(10)->get(),
-            'leaderboard' => Leaderboard::forTitle($title),
+            'leaderboard' => Leaderboard::forTitle($title, null, $season),
         ]);
     }
 

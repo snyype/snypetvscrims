@@ -14,7 +14,7 @@
                 <span @class(['block', 'long' => mb_strlen($title->name) > 22])>{{ $title->name }}</span>
             </span>
         </h1>
-        <p>{{ $happening->count() }} upcoming/live {{ Str::plural('game', $happening->count()) }} · {{ $leaderboard->count() }} ranked {{ Str::plural('player', $leaderboard->count()) }}. <a href="{{ route('home') }}#games" style="color:var(--cyan);font-weight:700">← All games</a></p>
+        <p>@include('partials.season-badge', ['t' => $title]) {{ $happening->count() }} upcoming/live {{ Str::plural('game', $happening->count()) }} · {{ $leaderboard->count() }} ranked {{ Str::plural('player', $leaderboard->count()) }}. <a href="{{ route('home') }}#games" style="color:var(--cyan);font-weight:700">← All games</a></p>
     </div>
 
     <div class="stack">
@@ -28,7 +28,17 @@
         </section>
 
         <section class="panel" id="leaderboard">
-            <h2>🏆 Leaderboard <small>{{ $title->name }} · finished games only</small></h2>
+            <h2>🏆 Leaderboard @include('partials.season-badge', ['t' => $title, 'season' => $season]) <small>{{ $title->name }} · finished games only</small></h2>
+            @if (count($seasons) > 1)
+                <nav class="season-tabs" aria-label="Seasons">
+                    @foreach ($seasons as $n)
+                        <a href="{{ route('titles.show', $n === $title->season ? [$title] : [$title, 'season' => $n]) }}#leaderboard"
+                           @class(['active' => $n === $season]) @if ($n === $season) aria-current="page" @endif>
+                            S{{ $n }}{{ $n === $title->season ? ' · now' : '' }}
+                        </a>
+                    @endforeach
+                </nav>
+            @endif
             @include('partials.leaderboard-table', ['rows' => $leaderboard])
             <details class="how-sr">
                 <summary>How the Scrim Rating works</summary>

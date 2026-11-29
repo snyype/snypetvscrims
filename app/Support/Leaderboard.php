@@ -73,16 +73,17 @@ class Leaderboard
     }
 
     /**
-     * Ranked players for one game title (finished games only).
+     * Ranked players for one game title (finished games only), for its current season unless $season is given.
      *
      * @return Collection<int, object{rank:int,user:User,games:int,wins:int,kills:int,deaths:int,assists:int,mvps:int,kda:float,win_rate:int,avg_points:float,rating:int}>
      */
-    public static function forTitle(GameTitle $title, ?int $limit = null): Collection
+    public static function forTitle(GameTitle $title, ?int $limit = null, ?int $season = null): Collection
     {
         $rows = PlayerStat::query()
             ->join('games', 'games.id', '=', 'player_stats.game_id')
             ->where('games.status', 'finished')
             ->where('games.game_title_id', $title->id)
+            ->where('games.season', $season ?? $title->season ?? 1)
             ->whereNotNull('player_stats.points')
             ->groupBy('player_stats.user_id')
             ->selectRaw('player_stats.user_id,

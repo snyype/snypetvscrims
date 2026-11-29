@@ -52,7 +52,7 @@
             @auth
                 <div class="nav-links">
                     @if ($me->team_id)
-                        <a href="{{ route('game') }}" @class(['active' => request()->routeIs('game')])>Game</a>
+                        <a href="{{ route('game') }}" @class(['active' => request()->routeIs('game', 'game.lobby')])>Game</a>
                     @endif
                     @if ($me->isStaff())
                         <a href="{{ route('mod.index') }}" @class(['active' => request()->routeIs('mod.*')])>Mod</a>

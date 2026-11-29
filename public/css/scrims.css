@@ -1461,3 +1461,107 @@ html.large-text body { zoom: 1.18; }
     /* Share bottom sheet: solid, with the page dimmed behind it */
     .share-menu { background: #160b2c; box-shadow: 0 0 0 100vmax rgba(5, 2, 12, .6), 0 -10px 40px rgba(0,0,0,.6); }
 }
+
+/* ======================================================================
+   Seasons: badge, title-page season tabs, admin season panels
+   ====================================================================== */
+.season-badge {
+    display: inline-flex; align-items: center; gap: 6px; justify-self: start; vertical-align: middle;
+    font-weight: 800; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap;
+    color: #fff; padding: 4px 10px; border-radius: 999px;
+    background: color-mix(in srgb, var(--tc, var(--pink)) 28%, rgba(11,6,24,.6));
+    border: 1px solid color-mix(in srgb, var(--tc, var(--pink)) 70%, transparent);
+}
+.season-badge.past { color: var(--muted); background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.18); }
+.season-dot { width: 7px; height: 7px; border-radius: 50%; background: #3dff9a; box-shadow: 0 0 8px #3dff9a; animation: live 1.8s infinite; }
+h2 .season-badge { margin-left: 4px; }
+.tab .tab-season { font-size: 10px; letter-spacing: .08em; opacity: .75; }
+.lb-season { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.season-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 14px; }
+.season-tabs a {
+    font-weight: 800; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+    padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.04);
+}
+.season-tabs a:hover { color: var(--ink); border-color: var(--cyan); }
+.season-tabs a.active { color: #fff; border-color: var(--cyan); background: rgba(34,211,255,.14); }
+.season-panel { border-color: color-mix(in srgb, var(--tc) 40%, transparent); }
+.season-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.season-head h2 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0; }
+
+/* ======================================================================
+   Player game pages: Match / Lobby tabs, and the lobby
+   ====================================================================== */
+.game-tabs { display: flex; gap: 8px; padding-top: 22px; }
+.game-tabs a {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-weight: 800; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+    padding: 9px 18px; border-radius: 999px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05);
+}
+.game-tabs a:hover { color: var(--ink); border-color: var(--cyan); }
+.game-tabs a.active { color: #fff; border-color: var(--pink); background: rgba(255,46,136,.18); box-shadow: 0 8px 24px -12px var(--pink); }
+.game-tabs a:focus-visible { outline: 3px solid var(--cyan); outline-offset: 2px; }
+
+.lobby-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex-wrap: wrap; margin-bottom: 22px; }
+.lobby-sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.lobby-vs { display: grid; gap: 2px; text-align: right; font-weight: 700; }
+.lobby .ready-panel { margin-bottom: 20px; }
+
+.lobby-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+.lobby-card {
+    position: relative; display: grid; justify-items: center; align-content: start; gap: 10px; text-align: center;
+    min-height: 320px; padding: 16px 14px 18px; border-radius: var(--radius); overflow: hidden;
+    background:
+        linear-gradient(180deg, color-mix(in srgb, var(--tc) 38%, transparent) 0%, transparent 46%),
+        linear-gradient(170deg, rgba(36,18,64,.95), rgba(14,7,28,.95));
+    border: 1px solid color-mix(in srgb, var(--tc) 35%, transparent);
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%);
+    animation: lobby-in .35s ease both;
+}
+.lobby-card:nth-child(2) { animation-delay: .05s; }
+.lobby-card:nth-child(3) { animation-delay: .1s; }
+.lobby-card:nth-child(4) { animation-delay: .15s; }
+.lobby-card:nth-child(5) { animation-delay: .2s; }
+.lobby-card::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px;
+    background: linear-gradient(90deg, transparent, var(--tc), transparent); opacity: .8;
+}
+.lobby-card.me { border-color: var(--cyan); box-shadow: inset 0 0 0 1px var(--cyan), 0 18px 40px -22px var(--cyan); }
+.lobby-card.ready::after { background: linear-gradient(90deg, transparent, #3dff9a, transparent); opacity: 1; }
+.lc-top { width: 100%; min-height: 24px; display: flex; justify-content: space-between; align-items: center; }
+.lc-crown { font-size: 20px; filter: drop-shadow(0 0 8px rgba(255,200,60,.7)); }
+.lc-ready {
+    margin-left: auto; font-weight: 800; font-size: 11px; letter-spacing: .14em; text-transform: uppercase;
+    color: #0b0618; background: #3dff9a; padding: 3px 8px; border-radius: 6px;
+}
+.lc-avatar {
+    width: 108px; height: 108px; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
+    border: 3px solid var(--tc); box-shadow: 0 0 0 5px rgba(11,6,24,.7), 0 0 30px -6px var(--tc);
+    background: linear-gradient(135deg, var(--pink), var(--violet, #6a2cff));
+}
+.lc-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.lc-avatar span { font-family: 'Anton', sans-serif; font-size: 46px; color: #fff; }
+.lc-name {
+    font-family: 'Anton', sans-serif; font-size: 22px; text-transform: uppercase; letter-spacing: .02em; color: var(--ink);
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lc-name:hover { color: var(--cyan); }
+.lc-tags { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; min-height: 22px; }
+.lc-stats {
+    width: 100%; margin-top: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    padding-top: 12px; border-top: 1px solid rgba(255,255,255,.1);
+}
+.lc-stats div { display: grid; gap: 2px; }
+.lc-stats b { font-family: 'Anton', sans-serif; font-weight: 400; font-size: 20px; }
+.lc-stats span { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.lc-stats .lc-unranked { grid-column: 1 / -1; padding: 6px 0; }
+@keyframes lobby-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .lobby-card { animation: none; } }
+@media (max-width: 680px) {
+    .lobby-cards { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .lobby-card { min-height: 270px; padding: 12px 10px 14px; }
+    .lc-avatar { width: 80px; height: 80px; }
+    .lc-avatar span { font-size: 34px; }
+    .lc-name { font-size: 18px; }
+    .lobby-vs { text-align: left; }
+    .game-tabs { padding-top: 14px; }
+}

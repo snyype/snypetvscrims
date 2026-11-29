@@ -71,6 +71,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/game/{game}/ready', [GameController::class, 'ready'])->name('game.ready')->middleware('game.teams');
         Route::get('/game', [GameController::class, 'show'])->name('game');
         Route::get('/game/live', [GameController::class, 'live'])->name('game.live');
+        Route::get('/game/lobby', [GameController::class, 'lobby'])->name('game.lobby');
+        Route::get('/game/lobby/live', [GameController::class, 'lobbyLive'])->name('game.lobby.live');
         Route::post('/game/{game}/veto', [GameController::class, 'veto'])->name('game.veto');
         Route::patch('/game/team', [GameController::class, 'renameTeam'])->name('game.team.rename');
     });
@@ -118,6 +120,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/maps', [AdminController::class, 'maps'])->name('maps');
         Route::get('/discord', [AdminController::class, 'discord'])->name('discord');
         Route::get('/backups', [AdminController::class, 'backups'])->name('backups');
+        Route::get('/seasons', [AdminController::class, 'seasons'])->name('seasons');
+        Route::post('/seasons/{title}/reset', [AdminController::class, 'resetSeason'])->name('seasons.reset');
         Route::get('/site/{page}', [\App\Http\Controllers\SiteSettingsController::class, 'show'])->name('site')->whereIn('page', array_keys(\App\Support\Site::pages()));
         Route::post('/site/{page}', [\App\Http\Controllers\SiteSettingsController::class, 'update'])->name('site.update')->whereIn('page', array_keys(\App\Support\Site::pages()));
         Route::post('/site/{page}/reset', [\App\Http\Controllers\SiteSettingsController::class, 'reset'])->name('site.reset')->whereIn('page', array_keys(\App\Support\Site::pages()));

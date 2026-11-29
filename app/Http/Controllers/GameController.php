@@ -57,6 +57,59 @@ class GameController extends Controller
         ];
     }
 
+    /** /game/lobby: your team's players side by side, like a game's pre-match lobby. */
+    public function lobby(Request $request): View
+    {
+        $data = $this->lobbyData($request);
+
+        return view('game.lobby', $data + [
+            'lobbyHash' => md5(view('game._lobby', $data)->render()),
+        ]);
+    }
+
+    /** The lobby cards as HTML, polled every 5 seconds. Returns {unchanged:true} when nothing moved. */
+    public function lobbyLive(Request $request): JsonResponse
+    {
+        Game::resolveDueCheckins();
+
+        $html = view('game._lobby', $this->lobbyData($request))->render();
+        $hash = md5($html);
+
+        return response()->json(
+            $request->query('hash') === $hash ? ['unchanged' => true, 'hash' => $hash] : ['hash' => $hash, 'html' => $html]
+        )->header('Cache-Control', 'no-store');
+    }
+
+    private function lobbyData(Request $request): array
+    {
+        $user = $request->user();
+        $team = $user->team?->load(['players', 'captain']);
+        $game = \App\Support\CurrentGame::gameFor($user->id);
+        $game?->load(['gameTitle', 'streams', 'teamA', 'teamB']);
+
+        // This season's rank on the game's leaderboard, per player.
+        $ranks = $game?->gameTitle
+            ? \App\Support\Leaderboard::forTitle($game->gameTitle)->keyBy(fn ($r) => $r->user->id)
+            : collect();
+
+        // Captain first, then you, then everyone else by name.
+        $players = $team ? $team->players->sortBy(fn ($p) => [
+            $p->id === $team->captain_id ? 0 : 1,
+            $p->id === $user->id ? 0 : 1,
+            mb_strtolower($p->name),
+        ])->values() : collect();
+
+        return [
+            'user' => $user,
+            'team' => $team,
+            'game' => $game,
+            'opponent' => $game && $team ? ($team->id === $game->team_a_id ? $game->teamB : $game->teamA) : null,
+            'players' => $players,
+            'ranks' => $ranks,
+            'checkedIn' => $game && $team && $game->hasJoined($team->id),
+        ];
+    }
+
     public function veto(Request $request, Game $game): RedirectResponse
     {
         $data = $request->validate(['map_id' => ['required', Rule::exists('maps', 'id')]]);

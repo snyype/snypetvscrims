@@ -169,6 +169,7 @@
                             <span class="title-fallback" style="width:56px;height:56px;font-size:24px">{{ mb_substr($t->short, 0, 1) }}</span>
                         @endif
                         <span class="gt-name" title="{{ $t->name }}">{{ $t->name }}</span>
+                        @include('partials.season-badge', ['t' => $t])
                         <span class="gt-meta">
                             @if ($t->upcoming_count)
                                 <span class="live-dot"></span> {{ $t->upcoming_count }} happening
@@ -264,12 +265,13 @@
                         <button type="button" role="tab" class="tab" style="--tc: {{ $t->color }}" data-tab="lb-{{ $t->id }}"
                                 aria-selected="{{ $t->is($firstWithRanks) ? 'true' : 'false' }}">
                             @if ($t->iconUrl())<img src="{{ $t->iconUrl() }}" alt="" width="18" height="18">@endif
-                            {{ $t->short }}
+                            {{ $t->short }} <small class="tab-season">{{ $t->seasonLabel() }}</small>
                         </button>
                     @endforeach
                 </div>
                 @foreach ($titles as $t)
                     <div class="tab-panel" role="tabpanel" id="lb-{{ $t->id }}" @unless ($t->is($firstWithRanks)) hidden @endunless>
+                        <p class="lb-season">@include('partials.season-badge', ['t' => $t]) <span class="hint">{{ $t->name }} · {{ $t->season_started_at ? 'since '.$t->season_started_at->format('M j') : 'first season' }}</span></p>
                         @include('partials.leaderboard-table', ['rows' => $leaderboards[$t->id], 'compact' => true])
                         <p style="margin-top:12px"><a href="{{ route('titles.show', $t) }}#leaderboard" style="color:var(--cyan);font-weight:700">Full {{ $t->name }} leaderboard →</a></p>
                     </div>

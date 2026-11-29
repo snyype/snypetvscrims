@@ -141,6 +141,38 @@ class AdminController extends Controller
         ]);
     }
 
+    /** Admin → Seasons: each game's current leaderboard season, its top players, and a reset button. */
+    public function seasons(): View
+    {
+        $titles = \App\Models\GameTitle::orderByDesc('is_default')->orderBy('name')->get();
+
+        return view('admin.seasons', [
+            'titles' => $titles,
+            'boards' => $titles->mapWithKeys(fn ($t) => [$t->id => \App\Support\Leaderboard::forTitle($t)]),
+            'played' => \App\Models\Game::where('status', 'finished')->whereNotNull('season')
+                ->selectRaw('game_title_id, season, COUNT(*) as n')->groupBy('game_title_id', 'season')->get()
+                ->mapWithKeys(fn ($r) => [$r->game_title_id.'-'.$r->season => (int) $r->n]),
+            'history' => $titles->mapWithKeys(fn ($t) => [$t->id => \App\Support\Seasons::history($t)]),
+        ]);
+    }
+
+    /** End a game's current season and start the next (S1 → S2). The season number guards against double clicks. */
+    public function resetSeason(Request $request, \App\Models\GameTitle $title): RedirectResponse
+    {
+        $data = $request->validate(['season' => ['required', 'integer', 'min:1']]);
+        $old = \App\Support\Seasons::label((int) $data['season']);
+
+        try {
+            $new = \App\Support\Seasons::label(\App\Support\Seasons::reset($title, (int) $data['season'], $request->user()->name));
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        \App\Support\Activity::log('season', "{$title->name} leaderboard reset: {$old} ended, {$new} started.");
+
+        return back()->with('status', "{$title->name}: {$old} ended — {$new} has started with a fresh leaderboard.");
+    }
+
     public function discord(): View
     {
         $webhooks = config('services.discord.webhooks', []);

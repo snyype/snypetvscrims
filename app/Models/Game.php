@@ -23,7 +23,7 @@ class Game extends Model
     protected function casts(): array
     {
         return [
-            'finished_at' => 'datetime', 'scheduled_at' => 'datetime',
+            'finished_at' => 'datetime', 'scheduled_at' => 'datetime', 'season' => 'integer',
             'checkin_started_at' => 'datetime', 'checkin_deadline' => 'datetime', 'checkin_resolved_at' => 'datetime',
             'team_a_joined_at' => 'datetime', 'team_b_joined_at' => 'datetime',
             'discord_synced_at' => 'datetime',
@@ -34,6 +34,13 @@ class Game extends Model
 
     protected static function booted(): void
     {
+        // The first time a game finishes it joins its title's current leaderboard season, and stays there
+        // (clearing and re-declaring the winner after a reset doesn't move it to the new season).
+        static::saving(function (Game $game) {
+            if ($game->status === 'finished' && $game->season === null) {
+                $game->season = ($game->game_title_id ? GameTitle::whereKey($game->game_title_id)->value('season') : null) ?? 1;
+            }
+        });
         static::saved(fn () => \App\Support\CurrentGame::flush());
         static::deleted(fn () => \App\Support\CurrentGame::flush());
     }

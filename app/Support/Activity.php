@@ -23,6 +23,7 @@ class Activity
         'settings' => 'Site settings',
         'backup' => 'Backups',
         'signup' => 'Sign-ups',
+        'season' => 'Seasons',
     ];
 
     public static function log(string $action, string $description, ?Game $game = null): void
