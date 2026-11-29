@@ -57,8 +57,15 @@
             const data = await r.json();
             if (!data.unchanged) {
                 hash = data.hash;
+                const tossBefore = box.querySelector('[data-toss-winner]')?.dataset.tossWinner;
                 box.innerHTML = data.html;
                 window.scrimsHydrate?.();
+                // The toss just happened (or changed): play the coin flip for the players watching.
+                const toss = box.querySelector('[data-toss-winner]');
+                if (toss && toss.dataset.tossWinner !== tossBefore && window.scrimsCoinFlip) {
+                    const d = toss.dataset;
+                    window.scrimsCoinFlip({ a: d.coinA, aColor: d.coinAColor, b: d.coinB, bColor: d.coinBColor }).land(d.tossWinner);
+                }
             }
             if (!RUNNING.includes(data.status)) stop();   // finished (or no game): no more polling
             show(data.status);

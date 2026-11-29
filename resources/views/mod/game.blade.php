@@ -59,14 +59,14 @@
             <div class="panel">
                 <h2>🪙 Toss</h2>
                 @if ($game->tossWinner)
-                    <p class="coin"><b>{{ $game->tossWinner->name }}</b> won the toss.</p>
+                    <p class="coin" data-toss-winner="{{ $game->toss_winner_id === $game->team_a_id ? 'a' : 'b' }}"><b>{{ $game->tossWinner->name }}</b> won the toss.</p>
                 @else
                     <p class="hint">Flip a coin to decide who starts the veto.</p>
                 @endif
 
                 @if ($game->status === 'setup')
                     <div class="form-row" style="margin-top:12px">
-                        <form method="POST" action="{{ route('mod.games.toss', $game) }}">
+                        <form method="POST" action="{{ route('mod.games.toss', $game) }}" data-coin @include('partials.coin-data')>
                             @csrf
                             <button class="btn btn-primary btn-xs" type="submit">{{ $game->tossWinner ? 'Re-flip' : 'Flip coin' }}</button>
                         </form>

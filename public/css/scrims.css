@@ -1827,3 +1827,99 @@ h2 .season-badge { margin-left: 4px; }
     .badge-streamer .wf, .badge-streamer .wf-dot, .badge-streamer .wf-ring, .badge-streamer .wf-live { animation: none; }
     .badge-streamer .wf { opacity: 1; }
 }
+
+/* ======================================================================
+   Soft forms (mod/admin actions without a reload): busy state, glow on the updated section, toasts
+   ====================================================================== */
+.soft-busy { cursor: progress; }
+/* Button states: busy (spinner + "Saving…"), done (green "✓ Saved"), failed (red "Failed", small shake) */
+.btn-state { transition: background-color .2s ease, color .2s ease, border-color .2s ease; white-space: nowrap; }
+.btn-state.is-busy { cursor: progress; opacity: .85; }
+.btn-state.is-busy::before {
+    content: ""; display: inline-block; width: .85em; height: .85em; margin-right: .5em; vertical-align: -.12em;
+    border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: soft-spin .7s linear infinite;
+}
+.btn-state.is-done { background: #1f9d5c !important; border-color: #3dff9a !important; color: #fff !important; opacity: 1; }
+.btn-state.is-failed { background: #b3243b !important; border-color: #ff4d6d !important; color: #fff !important; opacity: 1; animation: soft-shake .35s ease; }
+@keyframes soft-shake { 20%, 60% { translate: -4px 0; } 40%, 80% { translate: 4px 0; } }
+
+/* Thin loading bar across the top while an action is being sent */
+.soft-progress {
+    position: fixed; z-index: 1000; left: 0; top: 0; height: 3px; width: 0; pointer-events: none; opacity: 0;
+    background: linear-gradient(90deg, var(--cyan), var(--pink), var(--sun)); box-shadow: 0 0 10px var(--pink);
+}
+.soft-progress.on { opacity: 1; animation: soft-load 2.4s cubic-bezier(.1,.7,.3,1) forwards; }
+.soft-progress.done { width: 100% !important; animation: none; opacity: 0; transition: width .15s ease, opacity .3s ease .15s; }
+@keyframes soft-load { from { width: 0; } to { width: 85%; } }
+@keyframes soft-spin { to { rotate: 360deg; } }
+.soft-updated { animation: soft-glow 1.4s ease-out; }
+@keyframes soft-glow {
+    0% { box-shadow: 0 0 0 2px var(--cyan), 0 0 28px -4px var(--cyan); }
+    100% { box-shadow: 0 0 0 2px transparent, 0 0 0 0 transparent; }
+}
+tr.soft-updated { animation: soft-glow-row 1.4s ease-out; }
+@keyframes soft-glow-row { 0% { background: rgba(34,211,255,.18); } 100% { background: transparent; } }
+
+.toasts {
+    position: fixed; z-index: 900; top: 78px; right: 18px; width: min(380px, calc(100vw - 36px));
+    display: grid; gap: 10px; pointer-events: none;
+}
+.toast {
+    pointer-events: auto; display: flex; align-items: flex-start; gap: 10px;
+    padding: 12px 12px 12px 16px; border-radius: 12px; font-size: 14px; font-weight: 600; line-height: 1.4;
+    background: rgba(18,9,38,.97); border: 1px solid rgba(255,255,255,.14); border-left: 4px solid #3dff9a;
+    box-shadow: 0 20px 44px -18px rgba(0,0,0,.95);
+    animation: toast-in .22s ease-out both;
+}
+.toast.err { border-left-color: #ff4d6d; }
+.toast > :not(.toast-x) { flex: 1; }
+.toast .btn { flex: none; }
+.toast-x {
+    flex: none; margin-left: auto; width: 26px; height: 26px; border-radius: 50%; border: 0; cursor: pointer;
+    background: rgba(255,255,255,.06); color: var(--muted); font-size: 16px; line-height: 1;
+}
+.toast-x:hover { color: var(--ink); background: rgba(255,255,255,.14); }
+.toast.out { animation: toast-out .25s ease-in both; }
+@keyframes toast-in { from { opacity: 0; translate: 12px 0; } to { opacity: 1; translate: none; } }
+@keyframes toast-out { to { opacity: 0; translate: 12px 0; } }
+@media (max-width: 680px) { .toasts { top: auto; bottom: 14px; right: 12px; left: 12px; width: auto; } }
+@media (prefers-reduced-motion: reduce) { .soft-progress.on { width: 70%; } }
+
+/* ======================================================================
+   Coin toss animation (partials/coin-flip): 3D coin, team A heads / team B tails
+   ====================================================================== */
+.coinflip {
+    position: fixed; inset: 0; z-index: 1000; display: grid; place-content: center; justify-items: center; gap: 18px;
+    background: radial-gradient(circle at 50% 42%, rgba(255,179,71,.22), rgba(5,2,12,.88) 60%);
+    backdrop-filter: blur(4px); animation: unlock-fade .25s ease both;
+}
+.coinflip.out { animation: unlock-fade .3s ease reverse both; }
+.coinflip.landed { cursor: pointer; background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--wc) 32%, transparent), rgba(5,2,12,.88) 60%); transition: background .4s ease; }
+.coin3d-stage { position: relative; width: 190px; height: 230px; perspective: 900px; display: grid; justify-items: center; }
+.coin3d { position: relative; width: 170px; height: 170px; transform-style: preserve-3d; }
+.coin3d.spinning { animation: coin-spin .42s linear infinite, coin-hop .84s ease-in-out infinite; }
+.coin3d.landing { animation: coin-land 1.15s cubic-bezier(.15,.75,.25,1) forwards; }
+@keyframes coin-spin { from { rotate: y 0deg; } to { rotate: y 360deg; } }
+@keyframes coin-hop { 0%, 100% { translate: 0 10px; } 50% { translate: 0 -34px; } }
+@keyframes coin-land {
+    0% { transform: rotateY(0deg) translateY(-30px); }
+    70% { transform: rotateY(calc(var(--land) + 12deg)) translateY(4px); }
+    85% { transform: rotateY(calc(var(--land) - 5deg)) translateY(-6px); }
+    100% { transform: rotateY(var(--land)) translateY(0); }
+}
+.coin3d-face {
+    position: absolute; inset: 0; border-radius: 50%; backface-visibility: hidden;
+    display: grid; place-content: center; justify-items: center; gap: 2px; text-align: center; padding: 22px;
+    background:
+        radial-gradient(circle at 35% 30%, rgba(255,255,255,.45), transparent 40%),
+        radial-gradient(circle, color-mix(in srgb, var(--fc) 80%, #2a0c3e) 0 58%, #ffcf6b 59% 64%, #b8741a 65% 70%, #ffd77f 71% 100%);
+    box-shadow: inset 0 0 0 4px #8a5512, inset 0 -6px 14px rgba(0,0,0,.35), 0 0 40px -6px color-mix(in srgb, var(--fc) 70%, transparent);
+}
+.coin3d-face.tails { transform: rotateY(180deg); }
+.coin3d-face b { font-family: 'Anton', sans-serif; font-weight: 400; font-size: 54px; line-height: 1; color: #fff7ec; text-shadow: 0 3px 0 rgba(0,0,0,.35); }
+.coin3d-face span { max-width: 104px; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #fff7ec; opacity: .9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.coin3d-shadow { position: absolute; bottom: 4px; width: 120px; height: 18px; border-radius: 50%; background: rgba(0,0,0,.5); filter: blur(6px); }
+.coinflip-title { margin: 0; font-family: 'Anton', sans-serif; font-size: clamp(26px, 4.5vw, 40px); text-transform: uppercase; letter-spacing: .03em; color: #fff; text-align: center; min-height: 1.2em; }
+.coinflip-title b { font-weight: 400; color: var(--wc, #ffb347); text-shadow: 0 0 24px color-mix(in srgb, var(--wc, #ffb347) 60%, transparent); }
+.coinflip.landed .coinflip-title { animation: unlock-pop .5s cubic-bezier(.2,1.5,.4,1) both; }
+.coinflip-hint { font-size: 12px; color: rgba(255,255,255,.45); min-height: 1em; }

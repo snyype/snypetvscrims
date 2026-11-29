@@ -18,7 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => \App\Http\Middleware\EnsureRole::class,
             'game.teams' => \App\Http\Middleware\EnsureGameHasTeams::class, // toss, veto, scores… need the two teams
         ]);
-        $middleware->web(append: [\App\Http\Middleware\ResolveCheckins::class]);
+        $middleware->web(append: [\App\Http\Middleware\ResolveCheckins::class, \App\Http\Middleware\KeepFlashForSoftRefresh::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

@@ -77,7 +77,7 @@
                 <span class="t" style="color: {{ $game->teamB->color }}">{{ $game->teamB->name }}</span>
             </div>
             @if ($game->tossWinner)
-                <p class="coin" style="text-align:center">🪙 <b>{{ $game->tossWinner->name }}</b> won the toss · <b>{{ $game->vetoStarter?->name }}</b> bans first</p>
+                <p class="coin" style="text-align:center" data-toss-winner="{{ $game->toss_winner_id === $game->team_a_id ? 'a' : 'b' }}" @include('partials.coin-data')>🪙 <b>{{ $game->tossWinner->name }}</b> won the toss · <b>{{ $game->vetoStarter?->name }}</b> bans first</p>
             @endif
             @if ($game->winner && ! $game->wonByForfeit())
                 <p style="text-align:center; font-weight:800; font-size:18px">🏆 {{ $game->winner->name }} wins</p>

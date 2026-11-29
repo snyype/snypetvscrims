@@ -38,13 +38,20 @@
     function enhance(sel) {
         if (skip(sel)) return;
 
-        const wrap = document.createElement('span');
-        wrap.className = 'cs';
-        // Size hints from the select's own classes (e.g. the small team picker on player cards).
-        sel.classList.forEach(c => wrap.classList.add(`cs-of-${c}`));
-        if (sel.style.cssText) wrap.style.cssText = sel.style.cssText;
+        // A page update (soft-forms.js) may bring a select already sitting in our markup, copied from
+        // the dropdown it replaces: adopt that wrapper and button instead of wrapping it a second time.
+        const adopted = sel.parentElement?.classList.contains('cs') && sel.parentElement.querySelector(':scope > .cs-trigger')
+            ? sel.parentElement : null;
 
-        const btn = document.createElement('button');
+        const wrap = adopted || document.createElement('span');
+        if (!adopted) {
+            wrap.className = 'cs';
+            // Size hints from the select's own classes (e.g. the small team picker on player cards).
+            sel.classList.forEach(c => wrap.classList.add(`cs-of-${c}`));
+            if (sel.style.cssText) wrap.style.cssText = sel.style.cssText;
+        }
+
+        const btn = adopted ? adopted.querySelector(':scope > .cs-trigger') : document.createElement('button');
         btn.type = 'button';
         btn.className = 'cs-trigger';
         btn.setAttribute('role', 'combobox');
@@ -57,8 +64,10 @@
         if (sel.title) btn.title = sel.title;
         btn.innerHTML = `<span class="cs-value"></span><span class="cs-chevron">${chevron}</span>`;
 
-        sel.parentNode.insertBefore(wrap, sel);
-        wrap.append(sel, btn);
+        if (!adopted) {
+            sel.parentNode.insertBefore(wrap, sel);
+            wrap.append(sel, btn);
+        }
         sel.classList.add('cs-native');
         sel.tabIndex = -1;
         sel.setAttribute('aria-hidden', 'true');

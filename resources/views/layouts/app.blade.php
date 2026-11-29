@@ -110,6 +110,11 @@
         </div>
     @endif
 
+    {{-- Mod and admin pages: actions update the page in place (public/js/soft-forms.js). --}}
+    @php($softForms = auth()->check() && auth()->user()->isStaff() && request()->routeIs('mod.*', 'admin.*'))
+    @if ($softForms)
+    <div data-soft-root>
+    @endif
     <div class="wrap">
         @include('partials.breadcrumbs', ['crumbs' => \App\Support\Breadcrumbs::forRoute(request()->route())])
         @if (session('status'))
@@ -130,6 +135,9 @@
     </div>
 
     @yield('content')
+    @if ($softForms)
+    </div>
+    @endif
 
     @if (config('app.dev_login'))
         <p class="wrap hint" style="text-align:center;padding:10px 0">🧪 Local testing: <a href="{{ route('dev.login') }}" style="color:var(--cyan);font-weight:700">sign in as another player</a></p>
@@ -184,7 +192,15 @@
     })();
     </script>
     @include('partials.badge-reveal', ['unseen' => \App\Support\BadgeDrops::takeUnseen($me->id)])
+    @include('partials.coin-flip')
     @endauth
+    {{-- Page scripts sit in a marked box so soft-forms.js can run ones a morphed-in page adds. --}}
+    <div data-page-scripts hidden>
     @stack('scripts')
+    </div>
+    @if ($softForms)
+    <script src="{{ asset('js/vendor/idiomorph-0.8.0.min.js') }}"></script>
+    <script src="{{ asset('js/soft-forms.js') }}?v={{ filemtime(public_path('js/soft-forms.js')) }}"></script>
+    @endif
 </body>
 </html>

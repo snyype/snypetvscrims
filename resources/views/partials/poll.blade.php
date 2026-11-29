@@ -1,18 +1,18 @@
 {{--
-    Polls /api/game-state and reloads the page when the game changes
-    (veto step, scores, check-in result…). The API call also applies check-in deadlines,
+    Polls /api/game-state and refreshes the page when the game changes (in place on mod/admin pages, via soft-forms.js;
+    a full reload elsewhere): veto step, scores, check-in result… The API call also applies check-in deadlines,
     so no server scheduler/cron is needed.
     Every 5s while a game is running or check-in is open; every 30s otherwise; paused while the tab is hidden
     and checked right away when it becomes visible again.
     $gameId = game to watch (null = current game), $stamp = Game::stamp(), $pinned = watch $gameId specifically
 --}}
 @push('scripts')
-<script>
+<script data-key="poll">
 (() => {
     const url = @json(route('api.game-state', ($pinned ?? false) && ($gameId ?? null) ? ['game' => $gameId] : []));
     // $all = Game::happeningStamp(): watch every happening game (homepage). Otherwise one game.
     const watchAll = @json(isset($all));
-    const last = watchAll ? @json($all ?? '') : @json(($gameId ?? '') . ':' . ($stamp ?? ''));
+    let last = watchAll ? @json($all ?? '') : @json(($gameId ?? '') . ':' . ($stamp ?? ''));
     const ACTIVE = ['setup', 'veto', 'live'];
     const FAST = 5000, SLOW = 30000;
     let timer = null;
@@ -29,8 +29,13 @@
                 const now = watchAll ? (s.all ?? '') : `${s.id ?? ''}:${s.stamp ?? ''}`;
                 // Don't wipe something the user is typing; try again next tick.
                 if (now !== last && !document.activeElement?.matches('input, select, textarea') && !window.scrimsHasUnsaved?.()) {
-                    location.reload();
-                    return;
+                    // Mod/admin pages update in place (soft-forms.js); everywhere else, reload.
+                    if (window.scrimsSoftRefresh) {
+                        if (await window.scrimsSoftRefresh() !== false) last = now; // false: skipped, try next tick
+                    } else {
+                        location.reload();
+                        return;
+                    }
                 }
             } else if (r.status === 429) {
                 delay = SLOW;

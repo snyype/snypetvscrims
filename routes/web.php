@@ -51,9 +51,14 @@ Route::get('/calendar.ics', [\App\Http\Controllers\CalendarController::class, 'f
 Route::get('/matches/{game}/calendar.ics', [\App\Http\Controllers\CalendarController::class, 'game'])->name('calendar.game');
 
 // OBS browser source: live scoreboard for one game (public, read-only like the match page).
-Route::get('/overlay/{game}/data', [\App\Http\Controllers\OverlayController::class, 'data'])->name('overlay.data')->middleware('throttle:120,1');
+// No session: it polls every few seconds (also inside the mod page's preview), and each session request
+// would use up a mod's one-time "Saved…" message before their own page could show it.
+$noSession = [\Illuminate\Session\Middleware\StartSession::class, \Illuminate\View\Middleware\ShareErrorsFromSession::class,
+    \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class];
+Route::get('/overlay/{game}/data', [\App\Http\Controllers\OverlayController::class, 'data'])->name('overlay.data')->middleware('throttle:120,1')
+    ->withoutMiddleware($noSession);
 Route::get('/overlay/{game}/{kind?}', [\App\Http\Controllers\OverlayController::class, 'show'])->name('overlay.show')
-    ->whereIn('kind', \App\Http\Controllers\OverlayController::KINDS);
+    ->whereIn('kind', \App\Http\Controllers\OverlayController::KINDS)->withoutMiddleware($noSession);
 
 Route::middleware('guest')->group(function () {
     Route::get('/auth/brass', [BrassSsoController::class, 'redirect'])->name('sso.redirect');
